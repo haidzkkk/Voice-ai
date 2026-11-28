@@ -758,7 +758,9 @@ class VoxCPMModel:
                           prompt_wav_path=prompt_wav, prompt_text=prompt_text)
         else:                                 # reference (mặc định): chỉ chất giọng, không nối
             kwargs.update(reference_wav_path=voice_wav)
-        wav = self.m.generate(**kwargs)
+        import torch
+        with torch.inference_mode():   # tắt autograd: không tích luỹ graph/bộ nhớ qua nhiều lần gen
+            wav = self.m.generate(**kwargs)
         return np.asarray(wav, dtype=np.float32).reshape(-1)
 
 
@@ -1218,6 +1220,16 @@ def synthesize(req, job):
                 os.unlink(f)
             except OSError:
                 pass
+        # Dọn bộ nhớ sau mỗi lần gen: tránh phình RAM/VRAM tích luỹ qua nhiều lần
+        # (thiếu việc này khiến VoxCPM gen vài lần là trôi chất lượng/tốc độ).
+        try:
+            import gc
+            gc.collect()
+            import torch
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except Exception:
+            pass
 
 
 def clone(req):
