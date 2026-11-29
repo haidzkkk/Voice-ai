@@ -132,7 +132,7 @@ button:focus-visible,summary:focus-visible{outline:3px solid var(--accent-soft);
 
 
 .dialog-scroll{max-height:52vh;overflow-y:auto;padding-right:4px;padding-bottom:14px}.dialog-actions{border-top:1px solid var(--line);padding-top:4px}.dialog-actions .msg:empty{min-height:0;margin:0}.dialog-actions .check{margin-bottom:12px}.pvform .field-pair{grid-template-columns:2fr 1fr}.dialog-scroll>label.fl:first-child{margin-top:0}
-.wizard-steps{display:flex;gap:8px;margin:20px 0;font-size:12px;color:var(--muted)}.wizard-steps span{flex:1;border-bottom:3px solid var(--line);padding:8px 0}.wizard-steps .on{color:var(--accent);border-color:var(--accent)}.wizard-options{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}.wizard-options .btn{font-size:12px}.wizard-options .configured{border-color:var(--accent);background:var(--accent-soft)}.wizard-note{padding:12px;background:var(--bg);border-radius:10px;font-size:13px}.help-content{font-size:14px;line-height:1.7;margin:18px 0 22px}.wizard-panel h3{font-size:17px;margin:0 0 8px}.wizard-panel .sub{line-height:1.6}.wizard-panel audio{margin:14px 0}.wizard-panel textarea{min-height:90px}#f5EmotionDialog{width:min(700px,calc(100% - 32px))}#helpDialog{width:min(520px,calc(100% - 32px))}.wizard-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}.wizard-footer .primary{width:auto;margin-left:auto}.help-link{font-size:12px!important;color:var(--accent)!important}.emotion-tools-actions{gap:6px;flex-wrap:wrap}.emotion-tools-actions select{flex:1;min-width:160px}.wizard-panel .check{margin-top:12px}.wizard-panel .field-pair{margin-top:14px}
+.wizard-steps{display:flex;gap:8px;margin:20px 0;font-size:12px;color:var(--muted)}.wizard-steps span{flex:1;border-bottom:3px solid var(--line);padding:8px 0}.wizard-steps .on{color:var(--accent);border-color:var(--accent)}.wizard-options{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}.wizard-options .btn{font-size:12px}.wizard-options .configured{border-color:var(--accent);background:var(--accent-soft)}.wizard-note{padding:12px;background:var(--bg);border-radius:10px;font-size:13px}#pvEnrollWrap{margin:4px 0 10px}.pvchips{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 12px}.pvchip{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);background:var(--field);border:1px solid var(--line);padding:4px 9px;border-radius:999px}.pvchip svg{width:14px;height:14px;flex:none}.pvtabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}.pvtab{display:flex;flex-direction:column;align-items:center;gap:2px;padding:11px 8px;min-height:44px;border:1.5px solid var(--line);border-radius:12px;background:var(--field);color:var(--muted);cursor:pointer;text-align:center}.pvtab svg{width:22px;height:22px;margin-bottom:2px}.pvtab-t{font-size:14px;font-weight:700;color:var(--ink)}.pvtab-s{font-size:11px;color:var(--muted)}.pvtab.on{border-color:var(--accent);background:var(--accent-soft)}.pvtab.on .pvtab-t,.pvtab.on svg{color:var(--accent)}.pvcard-head{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:var(--ink);margin-bottom:7px}.pvcard-head svg{width:16px;height:16px;color:var(--accent);flex:none}.iconbtn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--muted);cursor:pointer;flex:none;margin-left:auto}.iconbtn svg{width:15px;height:15px}.iconbtn:hover{color:var(--accent);border-color:var(--accent)}#pvUploadBtn svg{width:15px;height:15px;margin-right:5px;vertical-align:-2px}.pvpanel{margin-top:8px}.help-content{font-size:14px;line-height:1.7;margin:18px 0 22px}.wizard-panel h3{font-size:17px;margin:0 0 8px}.wizard-panel .sub{line-height:1.6}.wizard-panel audio{margin:14px 0}.wizard-panel textarea{min-height:90px}#f5EmotionDialog{width:min(700px,calc(100% - 32px))}#helpDialog{width:min(520px,calc(100% - 32px))}.wizard-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}.wizard-footer .primary{width:auto;margin-left:auto}.help-link{font-size:12px!important;color:var(--accent)!important}.emotion-tools-actions{gap:6px;flex-wrap:wrap}.emotion-tools-actions select{flex:1;min-width:160px}.wizard-panel .check{margin-top:12px}.wizard-panel .field-pair{margin-top:14px}
 
 .text-highlight-wrap{position:relative;background:var(--bg);border-radius:12px;overflow:hidden}
 #textHighlights{position:absolute;inset:0;pointer-events:none;overflow:hidden;white-space:pre-wrap;overflow-wrap:break-word;color:transparent;padding:16px;font:inherit;font-size:15px;line-height:1.8}
@@ -395,7 +395,7 @@ img,video,audio,svg,canvas{max-width:100%}
     };
   })();
   // Phiên bản của bản web này + phiên bản engine tối thiểu cần (so với /api/version).
-  var WEB_VERSION='1.9.17';
+  var WEB_VERSION='1.9.18';
   var REQUIRED_ENGINE_VERSION='1.8.3';
   function setVerInfo(engineVer){
     var e=document.getElementById('verInfo'); if(!e) return;
@@ -778,7 +778,7 @@ img,video,audio,svg,canvas{max-width:100%}
                 <div class="busy"><span class="spin"></span><span id="f5BusyText">Đang cài…</span></div>
                 <div class="sub" id="f5BusySub"></div>
                 <div id="f5Download" class="hide" style="margin-top:12px">
-                  <progress id="f5DownloadBar" max="100" style="width:100%;accent-color:var(--accent)" aria-label="Tiến độ tải file mô hình F5-TTS"></progress>
+                  <progress id="f5DownloadBar" max="100" style="width:100%;accent-color:var(--accent)" aria-label="Tiến độ tải file mô hình Nâng cao"></progress>
                   <div class="sub" id="f5DownloadText" aria-live="polite"></div>
                 </div>
                 <details class="disclosure"><summary>Xem nhật ký</summary><pre class="logbox" id="f5Log"></pre></details>
@@ -787,7 +787,7 @@ img,video,audio,svg,canvas{max-width:100%}
                 <div class="msg err" id="f5ErrText"></div>
                 <div class="row" style="margin-top:8px">
                   <button class="btn" id="f5Retry">Thử lại</button>
-                  <button class="btn" id="f5Reinstall">Cài lại F5</button>
+                  <button class="btn" id="f5Reinstall">Cài lại bản Nâng cao</button>
                 </div>
                 <details class="disclosure"><summary>Xem nhật ký</summary><pre class="logbox" id="f5ErrLog"></pre></details>
               </div>
@@ -905,30 +905,36 @@ img,video,audio,svg,canvas{max-width:100%}
           <input id="pvName" autocomplete="off" class="inp" maxlength="60" placeholder="Ví dụ: Giọng của tôi">
           </div><div><label class="fl" for="pvGender">Giới tính</label><select id="pvGender"><option value="female">Nữ</option><option value="male">Nam</option></select></div></div>
           <div id="pvAudioInputs">
-          <label class="fl">Ghi âm hoặc tải file giọng nói 5–12 giây</label>
-          <p class="sub">Có thể nói nội dung bất kỳ, không cần đọc theo mẫu. Chọn đoạn chỉ có một người nói rõ, ít tạp âm. VieNeu tự phân tích đặc trưng giọng khi lưu.</p>
-          <details class="disclosure"><summary>Xem văn bản gợi ý (không bắt buộc)</summary>
-          <div class="readme" id="pvScript">Xin chào, đây là giọng nói của tôi. Hôm nay trời rất đẹp, tôi muốn kể cho bạn nghe một câu chuyện thú vị về quê hương mình.</div></details>
-          <label class="fl" for="pvSource">Nguồn âm thanh</label><select id="pvSource"><option value="file">Tải file có sẵn</option><option value="mic">Ghi âm micro</option><option value="system">Ghi âm trong máy</option></select>
+          <div class="pvchips">
+            <span class="pvchip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>một người</span>
+            <span class="pvchip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>8–15 giây</span>
+            <span class="pvchip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m22 9-6 6M16 9l6 6"/></svg>ít ồn, không nhạc</span>
+          </div>
+          <div id="pvEnrollWrap" class="hide">
+            <div class="pvtabs" id="pvEnrollMode" role="tablist" aria-label="Cách tạo giọng">
+              <button type="button" class="pvtab" data-enroll="scripted" role="tab" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span class="pvtab-t">Đọc kịch bản</span><span class="pvtab-s">Giống gốc nhất</span></button>
+              <button type="button" class="pvtab" data-enroll="free" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 11v1a7 7 0 0 1-14 0v-1M12 19v3"/></svg><span class="pvtab-t">Tự nói</span><span class="pvtab-s">Nội dung tùy ý</span></button>
+            </div>
+            <div id="pvScriptBox">
+              <div class="pvcard-head"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span>Bấm ghi âm rồi đọc to đoạn này</span><button type="button" class="iconbtn" id="pvScriptNext" title="Đổi đoạn khác" aria-label="Đổi đoạn khác"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button></div>
+              <div class="readme" id="pvScript"></div>
+            </div>
+          </div>
+          <div style="margin-top:10px"><select id="pvSource" aria-label="Nguồn âm thanh"><option value="mic">Ghi âm micro</option><option value="file">Tải file có sẵn</option><option value="system">Thu âm trong máy</option></select></div>
           <div class="row" style="margin-top:10px">
             <button class="btn rec" id="recBtn"><span class="recdot"></span><span id="recLabel">Ghi âm micro</span></button>
-            <button class="btn rec" id="systemRecBtn"><span class="recdot"></span><span id="systemRecLabel">Ghi âm trong máy</span></button>
-
-            <button class="btn" id="pvUploadBtn">Chọn file âm thanh</button>
+            <button class="btn rec" id="systemRecBtn"><span class="recdot"></span><span id="systemRecLabel">Thu âm trong máy</span></button>
+            <button class="btn" id="pvUploadBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5M12 3v12"/></svg>Chọn file</button>
             <input type="file" id="pvFile" accept="audio/*,.wav,.mp3,.m4a,.ogg,.webm" class="hide">
           </div>
-          <div class="sub hide" id="systemRecHelp" style="margin-top:8px">Ghi âm trong máy: chọn tab đang phát giọng nói và bật “Chia sẻ âm thanh”. Trên Mac, hãy dùng Chrome hoặc Edge; thu âm toàn bộ máy/cửa sổ tùy trình duyệt hỗ trợ. Tự dừng sau 12 giây.</div>
+          <div class="sub hide" id="systemRecHelp" style="margin-top:8px">Thu trong máy: chọn tab đang phát tiếng, bật “Chia sẻ âm thanh”. Tự dừng sau 12 giây.</div>
           </div>
           <div class="sub" id="pvInfo" style="margin-top:8px"></div>
           <audio id="pvPreview" controls class="hide"></audio>
-          <details class="disclosure" id="pvTranscriptDetails"><summary>Lời thoại tham chiếu (cho mẫu cảm xúc)</summary>
-          <label class="fl" for="pvRefText">Lời thoại trong đoạn ghi âm <span class="sub">— không bắt buộc với giọng thường</span></label>
-          <textarea id="pvRefText" class="inp" rows="2" placeholder="Có thể để trống. Nếu nhập, hãy nhập đúng lời nói trong đoạn âm thanh đã chọn."></textarea>
-          <div class="sub">VieNeu và VoxCPM (chế độ reference) không cần lời thoại mẫu. Chỉ các mẫu cảm xúc mới cần nhập đúng lời thoại.</div>
-          <div class="row hide" style="margin-top:8px">
-            <button class="btn hide" id="pvTranscribeBtn" type="button">Tự nhận dạng lời thoại</button>
-          </div>
-          </details></div><div class="dialog-actions">
+          <div id="pvTranscriptDetails" class="pvpanel">
+          <label class="fl" for="pvRefText">Lời bạn vừa nói <span class="sub">(không bắt buộc — gõ đúng thì giọng giống gốc hơn)</span></label>
+          <textarea id="pvRefText" class="inp" rows="2" placeholder="Gõ đúng lời trong đoạn ghi âm. Để trống cũng được; lời sai còn hại hơn để trống."></textarea>
+          </div></div><div class="dialog-actions">
           <label class="check" style="margin-top:12px"><input type="checkbox" id="pvConsent"> Đây là giọng của tôi, hoặc tôi đã được người đó đồng ý.</label>
           <div class="row" style="margin-top:12px">
             <button class="btn primary" id="pvSaveBtn" style="width:auto;padding:10px 18px;font-size:15px">Phân tích và lưu giọng</button>
@@ -959,7 +965,7 @@ img,video,audio,svg,canvas{max-width:100%}
       <h3>Nghe lại và kiểm tra lời thoại</h3><button class="btn ghost help-link" data-help="transcript">ⓘ Vì sao phải khớp lời thoại?</button>
       <audio id="emotionReviewPlayer" controls></audio>
       <label class="fl" for="emotionRefText">Đúng lời nói trong đoạn mẫu</label><textarea class="inp" id="emotionRefText" rows="3" placeholder="Nhập đúng lời nói trong đoạn mẫu."></textarea>
-      <div class="row"><button class="btn hide" id="emotionTranscribeBtn" type="button">Tự nhận dạng</button><button class="btn" id="emotionPreviewBtn">Nghe thử sắc thái</button><button class="btn ghost help-link" data-help="quality">ⓘ Kết quả có giống hoàn toàn không?</button></div>
+      <div class="row"><button class="btn" id="emotionPreviewBtn">Nghe thử sắc thái</button><button class="btn ghost help-link" data-help="quality">ⓘ Kết quả có giống hoàn toàn không?</button></div>
       <audio id="emotionGeneratedPlayer" controls class="hide"></audio>
       <label class="check"><input type="checkbox" id="emotionSameSpeaker"> Mẫu này là của cùng người nói với giọng gốc.</label>
       <label class="check"><input type="checkbox" id="emotionTranscriptChecked"> Tôi đã nghe lại và lời thoại trên khớp với đoạn mẫu.</label>
@@ -1772,7 +1778,33 @@ bindFilter('#vgender','g',()=>vgender,v=>{vgender=v;store.set('vgender',v)});
 // ----- Giọng cá nhân -----
 let pvGender = 'female', pvWav = null, pvSeconds = 0, rec = null, recStart = 0, recTick = null;
 let recSource = '', recPending = false, recGeneration = 0;
-let pvEditingId = '', pvTranscribing = false, pvAudioGeneration = 0;
+let pvEditingId = '', pvAudioGeneration = 0;
+// Enrollment giọng cá nhân: 'scripted' = đọc theo kịch bản cho sẵn (biết lời chính
+// xác → bật prompt mode bám giọng gốc); 'free' = tự do, tự gõ lời. Chỉ áp cho lúc
+// TẠO giọng mới (không áp cho sửa/mẫu cảm xúc).
+let pvEnroll = 'scripted', pvScriptIdx = 0;
+const PV_SCRIPTS = [
+  'Xin chào, đây là giọng đọc của tôi. Hôm nay tôi thử ghi âm một đoạn ngắn để tạo giọng cá nhân. Tôi sẽ nói thật tự nhiên, rõ ràng và đều đặn, giống như đang kể một câu chuyện cho người thân nghe vào buổi tối.',
+  'Mỗi buổi sáng, tôi thường dành vài phút để hít thở thật sâu và nghĩ về những việc cần làm trong ngày. Một ngày tốt lành thường bắt đầu từ một tâm trạng thoải mái và một giọng nói nhẹ nhàng, ấm áp.',
+  'Công nghệ ngày nay cho phép chúng ta tạo ra giọng nói nhân tạo rất giống người thật. Chỉ với một đoạn ghi âm ngắn, máy tính đã có thể học được chất giọng, ngữ điệu và cách nhấn nhá của mỗi người.',
+];
+// Hiển thị UI enrollment theo ngữ cảnh. Kịch bản/tự do chỉ cho TẠO giọng mới; khi
+// sửa giọng hoặc thu mẫu cảm xúc thì chỉ dùng ô lời thoại tự nhập (như cũ).
+function renderEnroll(){
+  const allow = !pvEditingId && !emotionReturn;   // chỉ khi tạo giọng mới, ngoài wizard cảm xúc
+  show('#pvEnrollWrap', allow);
+  if(!allow){ show('#pvScriptBox', false); show('#pvTranscriptDetails', true); return; }
+  for(const b of document.querySelectorAll('#pvEnrollMode [data-enroll]')){ const on=b.dataset.enroll===pvEnroll; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }
+  const scripted = pvEnroll==='scripted';
+  show('#pvScriptBox', scripted);
+  show('#pvTranscriptDetails', !scripted);
+  if(scripted){
+    $('#pvScript').textContent = PV_SCRIPTS[pvScriptIdx % PV_SCRIPTS.length];
+    $('#pvRefText').value = PV_SCRIPTS[pvScriptIdx % PV_SCRIPTS.length];   // lời thoại = kịch bản (chính xác)
+  }else if(PV_SCRIPTS.includes($('#pvRefText').value)){
+    $('#pvRefText').value = '';  // rời kịch bản → để user tự gõ
+  }
+}
 function renderPv(){
   const list = vnVoices.custom || [];
   $('#pvList').innerHTML = list.length ? list.map(v=>`<li>
@@ -1799,18 +1831,21 @@ $('#pvList').onclick = async e=>{
     $('#pvPreview').src=ENGINE_BASE+'/api/engine/voice-sample?id='+pvEditingId; show('#pvPreview',true);
     $('#pvSaveBtn').textContent='Lưu chỉnh sửa';
     openVoiceDialog(pvEditingId ? 'Sửa giọng cá nhân' : 'Thêm giọng mới'); show('#pvAudioInputs',false);
-    $('#pvInfo').textContent=c.ref_text_legacy ? 'Giọng cũ đang lưu văn bản mẫu. Bấm Tự nhận dạng lời thoại rồi nghe lại để kiểm tra.' : 'Nghe mẫu và sửa lời thoại cho khớp với chính đoạn âm thanh này.';
+    $('#pvInfo').textContent=c.ref_text_legacy ? 'Giọng cũ đang lưu văn bản mẫu. Hãy nhập đúng lời thoại trong đoạn ghi âm rồi nghe lại để kiểm tra.' : 'Nghe mẫu và sửa lời thoại cho khớp với chính đoạn âm thanh này.';
     $('#pvForm').scrollIntoView({behavior:'smooth',block:'nearest'});
   }
   if(t.dataset.pvdel && confirm('Xóa giọng cá nhân này?')){ await fetch('/api/engine/voice-delete?id='+t.dataset.pvdel,{method:'POST'}); loadVnVoices(); }
 };
 $('#pvGender').onchange=()=>{pvGender=$('#pvGender').value;};
-function resetPv(){ stopRec(true); ++pvAudioGeneration; pvEditingId=''; pvWav=null; pvSeconds=0; $('#pvInfo').textContent=''; show('#pvPreview',false); $('#pvMsg').textContent=''; $('#pvMsg').className='msg'; $('#pvConsent').checked=false; $('#pvRefText').value=''; $('#pvSaveBtn').textContent='Phân tích và lưu giọng'; show('#pvAudioInputs',true); $('#pvSource').value='file'; renderAudioSource(); pvGender='female'; $('#pvGender').value=pvGender; $('#pvGender').disabled=false; }
+function resetPv(){ stopRec(true); ++pvAudioGeneration; pvEditingId=''; pvWav=null; pvSeconds=0; $('#pvInfo').textContent=''; show('#pvPreview',false); $('#pvMsg').textContent=''; $('#pvMsg').className='msg'; $('#pvConsent').checked=false; $('#pvRefText').value=''; $('#pvSaveBtn').textContent='Phân tích và lưu giọng'; show('#pvAudioInputs',true); $('#pvSource').value='mic'; renderAudioSource(); pvGender='female'; $('#pvGender').value=pvGender; $('#pvGender').disabled=false; pvEnroll='scripted'; pvScriptIdx=Math.floor(Math.random()*PV_SCRIPTS.length); }
 $('#pvNewBtn').onclick = ()=>{ resetPv(); $('#pvName').value=''; openVoiceDialog(pvEditingId ? 'Sửa giọng cá nhân' : 'Thêm giọng mới'); $('#pvName').focus(); };
 function openVoiceDialog(title){
-  $('#pvDialogTitle').textContent=title; $('#pvTranscriptDetails').open=!!pvEditingId || isAdv();
+  $('#pvDialogTitle').textContent=title;
+  renderEnroll();
   if(!$('#pvDialog').open) $('#pvDialog').showModal();
 }
+$('#pvEnrollMode').onclick = e=>{ const b=e.target.closest('[data-enroll]'); if(!b) return; pvEnroll=b.dataset.enroll; renderEnroll(); };
+$('#pvScriptNext').onclick = ()=>{ pvScriptIdx=(pvScriptIdx+1)%PV_SCRIPTS.length; renderEnroll(); };
 function closeVoiceDialog(){stopRec(true);++pvAudioGeneration;$('#pvDialog').close();}
 function cancelVoiceDialog(){closeVoiceDialog();returnToEmotionSetup();}
 $('#pvCancelBtn').onclick=cancelVoiceDialog;
@@ -1826,26 +1861,6 @@ renderAudioSource();
 function audioBase64(blob){
   return new Promise((ok,bad)=>{ const fr=new FileReader(); fr.onload=()=>ok(fr.result.split(',')[1]); fr.onerror=bad; fr.readAsDataURL(blob); });
 }
-$('#pvTranscribeBtn').onclick = async ()=>{
-  const msg=(text,error)=>{ $('#pvMsg').textContent=text; $('#pvMsg').className='msg'+(error?' err':''); };
-  if(pvTranscribing) return;
-  if(!pvEditingId && !pvWav) return msg('Hãy ghi âm hoặc chọn file trước.',true);
-  if(vmodel!=='f5') return msg('Tự nhận dạng chỉ có ở F5-TTS. Hãy nhập đúng lời thoại của mẫu thủ công.',true);
-  if(!f5Ready) return msg('Chọn F5-TTS và chờ mô hình sẵn sàng để tự nhận dạng. Bạn cũng có thể nhập đúng lời thoại thủ công.',true);
-  const generation=pvAudioGeneration;
-  const originalText=$('#pvRefText').value;
-  pvTranscribing=true; renderRecording(); msg('Đang nhận dạng lời thoại từ mẫu… lần đầu có thể cần tải mô hình nhận dạng.');
-  try{
-    const body=pvEditingId ? {id:pvEditingId} : {wav_b64:await audioBase64(pvWav)};
-    const r=await fetch('/api/engine/transcribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    if(!r.ok) throw new Error(await r.text());
-    const d=await r.json();
-    if(generation!==pvAudioGeneration) return;
-    if($('#pvRefText').value===originalText) $('#pvRefText').value=d.ref_text;
-    msg('Đã nhận dạng. Nghe lại mẫu và kiểm tra lời thoại; sửa từ sai rồi bấm Lưu.');
-  }catch(e){ if(generation===pvAudioGeneration) msg('Không nhận dạng được: '+e.message,true); }
-  finally{ pvTranscribing=false; renderRecording(); }
-};
 
 function encodeWav(buf, maxSec){
   const sr = buf.sampleRate, n = Math.min(buf.length, Math.floor(sr*maxSec)), ch = buf.numberOfChannels;
@@ -1883,7 +1898,7 @@ $('#pvUploadBtn').onclick = ()=> $('#pvFile').click();
 $('#pvFile').onchange = e=>{ const f=e.target.files[0]; if(f){ $('#pvRefText').value=''; useAudio(f); } e.target.value=''; };
 
 function renderRecording(){
-  const working = recPending || !!rec || pvTranscribing;
+  const working = recPending || !!rec;
   for(const source of ['mic', 'system']){
     const button = $(source==='mic' ? '#recBtn' : '#systemRecBtn');
     const label = $(source==='mic' ? '#recLabel' : '#systemRecLabel');
@@ -1894,11 +1909,10 @@ function renderRecording(){
   }
   $('#pvUploadBtn').disabled = working; $('#pvSource').disabled=working;
   $('#pvSaveBtn').disabled = working;
-  $('#pvTranscribeBtn').disabled = working;
 }
 
 async function startRec(source='mic'){
-  if(rec || recPending || pvTranscribing) return;
+  if(rec || recPending) return;
   if(!navigator.mediaDevices || !window.MediaRecorder){ $('#pvInfo').textContent='Trình duyệt này không hỗ trợ ghi âm. Hãy dùng Chrome hoặc Edge, hoặc chọn file âm thanh.'; return; }
   if(source==='system' && !navigator.mediaDevices.getDisplayMedia){ $('#pvInfo').textContent='Trình duyệt này không hỗ trợ ghi âm trong máy. Hãy mở ứng dụng bằng Chrome hoặc Edge.'; return; }
   const generation = ++recGeneration;
@@ -2079,7 +2093,7 @@ function refreshEmotionReadiness(){
  show('#emotionPrerequisites',!f5Ready);
  $('#emotionNextBtn').disabled=emotionBusy || !f5Ready || !selectedBase() || (emotionDraft.step>=2&&!selectedEmotionSample()) || (emotionDraft.step===3&&(!$('#emotionRefText').value.trim()||!$('#emotionSameSpeaker').checked||!$('#emotionTranscriptChecked').checked));
  $('#emotionRefText').disabled=emotionBusy; $('#emotionBackBtn').disabled=emotionBusy;$('#emotionCloseBtn').disabled=emotionSaving;
- $('#emotionTranscribeBtn').disabled=emotionBusy||!f5Ready||vmodel!=='f5';$('#emotionTranscribeBtn').title=vmodel!=='f5'?'Tự nhận dạng chỉ có ở F5-TTS':'';$('#emotionPreviewBtn').disabled=emotionBusy||!f5Ready||!$('#emotionRefText').value.trim()||!$('#emotionTranscriptChecked').checked;
+ $('#emotionPreviewBtn').disabled=emotionBusy||!f5Ready||!$('#emotionRefText').value.trim()||!$('#emotionTranscriptChecked').checked;
  $('#emotionRemoveBtn').disabled=emotionBusy;
 }
 function renderEmotionWizard(){
@@ -2106,7 +2120,7 @@ function openEmotionSetup(baseId){
  const current=$('#vvoice').value;
  const chosen=baseId || (current.startsWith('c:')?current.slice(2):'');
  emotionDraft={baseId:chosen,tag:'vui',sampleId:'',step:1};emotionMessage('');
- if(engine!=='vieneu'||!isAdv()){if(!isAdv())vmodel='f5';store.set('vmodel',vmodel);setEngine('vieneu');}
+ if(engine!=='vieneu'||!isAdv()){if(!isAdv())vmodel='voxcpm';store.set('vmodel',vmodel);setEngine('vieneu');}
  renderEmotionWizard();$('#f5EmotionDialog').showModal();
 }
 function closeEmotionSetup(){
@@ -2119,7 +2133,7 @@ function closeEmotionSetup(){
 $('#setupEmotionsBtn').onclick=()=>openEmotionSetup();
 $('#emotionCloseBtn').onclick=closeEmotionSetup;
 $('#f5EmotionDialog').addEventListener('cancel',event=>{event.preventDefault();if(!emotionSaving)closeEmotionSetup();});
-$('#prepareF5Btn').onclick=()=>{closeEmotionSetup();vmodel='f5';store.set('vmodel',vmodel);setEngine('vieneu');setView('create');openHelp('setup');};
+$('#prepareF5Btn').onclick=()=>{closeEmotionSetup();vmodel='voxcpm';store.set('vmodel',vmodel);setEngine('vieneu');setView('create');openHelp('setup');};
 $('#emotionBaseVoice').onchange=()=>{emotionDraft.baseId=$('#emotionBaseVoice').value;emotionDraft.sampleId='';renderEmotionWizard();};
 $('#emotionStyle').onchange=()=>{emotionDraft.tag=$('#emotionStyle').value;emotionDraft.sampleId='';renderEmotionWizard();};
 $('#emotionConfigured').onclick=event=>{const button=event.target.closest('[data-configure-emotion]');if(button){emotionDraft.tag=button.dataset.configureEmotion;emotionDraft.sampleId='';renderEmotionWizard();}};
@@ -2142,13 +2156,6 @@ $('#emotionNextBtn').onclick=async()=>{
   $('#emotionCue').value='['+tag+']';
   setMsg('Đã thiết lập ['+tag+']. Chọn thẻ trong mục Thẻ biểu cảm để chèn vào nội dung.');
  }catch(error){emotionMessage('Không lưu được: '+error.message,true);emotionBusy=false;emotionSaving=false;refreshEmotionReadiness();}
-};
-$('#emotionTranscribeBtn').onclick=async()=>{
- if(emotionBusy) return;
- const epoch=emotionEpoch;emotionBusy=true;refreshEmotionReadiness();emotionMessage('Đang nhận dạng lời thoại mẫu… lần đầu có thể tải thêm Whisper.');
- try{const data=await emotionRequest('/api/engine/transcribe',{id:emotionDraft.sampleId});if(epoch!==emotionEpoch)return;$('#emotionRefText').value=data.ref_text;$('#emotionTranscriptChecked').checked=false;emotionMessage('Đã nhận dạng. Nghe lại mẫu, sửa từ chưa đúng rồi xác nhận.');}
- catch(error){if(epoch===emotionEpoch)emotionMessage('Không nhận dạng được: '+error.message,true);}
- finally{if(epoch===emotionEpoch){emotionBusy=false;refreshEmotionReadiness();}}
 };
 $('#emotionPreviewBtn').onclick=async()=>{
  if(emotionBusy) return;

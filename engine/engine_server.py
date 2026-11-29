@@ -63,6 +63,8 @@ GAP = {"para": 0.45, "sent": 0.2}
 # Số bước khử nhiễu của VoxCPM (mặc định gói = 10). Chỉnh qua GIONGAI_VOXCPM_STEPS
 # nếu muốn thử cao hơn (vd 16–24, sạch hơn nhưng chậm hơn).
 VOXCPM_TIMESTEPS = max(4, int(os.environ.get("GIONGAI_VOXCPM_STEPS") or 10))
+# Hệ số guidance của VoxCPM (mặc định gói = 2.0). Chỉnh qua GIONGAI_VOXCPM_CFG.
+VOXCPM_CFG = float(os.environ.get("GIONGAI_VOXCPM_CFG") or 2.0)
 # Câu dài KHÔNG dấu: model hay tự chèn nhịp nghỉ giữa câu. Khoảng lặng GIỮA đoạn
 # dài hơn VOXCPM_MAXGAP (giây) bị rút xuống VOXCPM_GAP_KEEP để đọc liền mạch. Chỉ
 # áp cho cụm không có dấu câu (xem synthesize). Chỉnh qua GIONGAI_VOXCPM_MAXGAP;
@@ -820,15 +822,17 @@ class VoxCPMModel:
         # speed bỏ qua ở đây: VoxCPM không nhận tham số tốc độ; tốc độ do lớp
         # synthesize() xử lý bằng librosa time-stretch sau khi ghép.
         # normalize=False: text đã được normalize_vi ở lớp trên, không chuẩn hoá lại.
-        kwargs = dict(text=text, cfg_value=2.0, inference_timesteps=VOXCPM_TIMESTEPS,
+        kwargs = dict(text=text, cfg_value=VOXCPM_CFG, inference_timesteps=VOXCPM_TIMESTEPS,
                       normalize=False, denoise=False)
-        if mode == "continuation":            # đọc nối tiếp từ audio đoạn trước
+        if mode == "continuation":            # đọc nối tiếp từ audio đoạn trước (không có giọng mẫu riêng)
             kwargs.update(prompt_wav_path=prompt_wav, prompt_text=prompt_text)
-        elif mode == "ref_continuation":      # giọng mẫu + nối tiếp
-            kwargs.update(reference_wav_path=voice_wav,
-                          prompt_wav_path=prompt_wav, prompt_text=prompt_text)
-        else:                                 # reference (mặc định): chỉ chất giọng, không nối
-            kwargs.update(reference_wav_path=voice_wav)
+        else:                                 # reference / ref_continuation: luôn có giọng mẫu
+            kwargs["reference_wav_path"] = voice_wav
+            # Kèm audio+lời mẫu (prompt) nếu được cấp → bám giọng gốc sát hơn. Dùng cho:
+            #  - reference + lời mẫu tin cậy (BÁM GIỌNG GỐC), và
+            #  - ref_continuation (nối tiếp từ audio đoạn trước).
+            if prompt_wav and prompt_text:
+                kwargs.update(prompt_wav_path=prompt_wav, prompt_text=prompt_text)
         import torch
         with torch.inference_mode():   # tắt autograd: không tích luỹ graph/bộ nhớ qua nhiều lần gen
             wav = self.m.generate(**kwargs)
@@ -1139,6 +1143,24 @@ def resolve_ref(req):
     return ref_wav
 
 
+def resolve_ref_text(req):
+    """Lời thoại TIN CẬY của giọng mẫu, để bật prompt mode (bám giọng gốc). Preset:
+    câu chuẩn cố định do Go gửi qua 'ref_text'. Giọng cá nhân: ref_text trong hồ sơ,
+    CHỈ khi đã xác nhận (ref_text_verified) và không phải văn bản cũ mặc định — tránh
+    dùng transcript sai làm hỏng kết quả. Không có thì trả '' (dùng reference thuần)."""
+    vid = req.get("custom_id")
+    if not vid:
+        return (req.get("ref_text") or "").strip()   # preset: câu chuẩn
+    try:
+        d = json.loads((voices_dir() / f"{check_id(vid)}.json").read_text(encoding="utf-8"))
+    except Exception:
+        return ""
+    txt = (d.get("ref_text") or "").strip()
+    if not txt or not d.get("ref_text_verified"):
+        return ""
+    return txt
+
+
 def desc_spans(text, global_desc):
     """Tách text theo marker mô tả {…}: trả [(cụm, loại nghỉ, mô tả)].
     Mỗi {…} áp mô tả cho phần SAU nó đến {…} kế tiếp; phần trước marker đầu dùng
@@ -1182,24 +1204,83 @@ def voxcpm_prompt(req, mode, tmp_files):
 # sinh ra -> "từ/âm lạ" ở đầu đoạn; cắt đuôi rồi đệm lặng sạch giúp giảm (xem
 # OpenBMB/VoxCPM #272, #244). Chỉnh qua GIONGAI_VOXCPM_REFPAD nếu muốn thử khác.
 VOXCPM_REFPAD = max(0.0, float(os.environ.get("GIONGAI_VOXCPM_REFPAD") or 0.5))
+# BÁM GIỌNG GỐC: khi có lời thoại TIN CẬY của giọng mẫu (preset: câu chuẩn cố định;
+# giọng cá nhân: ref_text đã xác nhận), chế độ reference sẽ KÈM thêm audio+lời mẫu
+# (prompt_wav + prompt_text) bên cạnh reference_wav_path — VoxCPM2 cho phép kết hợp
+# (xem docstring generate) và bám timbre/nhịp điệu của giọng gốc sát hơn reference
+# đơn thuần. Nếu trên máy GPU thấy lỗi thừa/sai ở ĐẦU đoạn, đặt
+# GIONGAI_VOXCPM_REFPROMPT=0 để quay về reference thuần (hành vi cũ).
+VOXCPM_REFPROMPT = (os.environ.get("GIONGAI_VOXCPM_REFPROMPT") or "1") != "0"
+# Chuẩn hoá âm lượng giọng mẫu về mức RMS mục tiêu (dBFS) khi dọn — mẫu to/nhỏ khác
+# nhau cho ra chất giọng ổn định hơn. Đặt GIONGAI_VOXCPM_REF_DBFS=0 để tắt.
+VOXCPM_REF_DBFS = float(os.environ.get("GIONGAI_VOXCPM_REF_DBFS") or -20.0)
 
 
-def prep_voxcpm_ref(path, tmp_files):
-    """Dọn giọng mẫu trước khi đưa vào VoxCPM (chế độ reference/ref_continuation):
-    cắt đuôi năng lượng thấp (hơi thở/ồn hay rò ra đầu đoạn) rồi đệm VOXCPM_REFPAD
-    giây lặng sạch ở hai đầu. Ghi file tạm (dọn qua tmp_files); lỗi -> dùng mẫu gốc."""
-    if VOXCPM_REFPAD <= 0:
-        return path
+def trim_leading_silence(wav, sr):
+    """Cắt phần ĐẦU năng lượng thấp (im lặng/ồn nền trước khi vào tiếng). Dùng cùng
+    ngưỡng RMS như trim_trailing_silence; chừa 40ms trước điểm vào tiếng. Không chắc
+    thì trả nguyên bản."""
+    wav = np.asarray(wav, dtype=np.float32).reshape(-1)
+    n = wav.shape[0]
+    win = max(1, int(sr * 0.02))
+    if n < 4 * win:
+        return wav
+    peak = float(np.max(np.abs(wav)))
+    if peak <= 0:
+        return wav
+    thr = max(0.01, peak * 0.08)
+    frames = wav[: (n // win) * win].reshape(-1, win)
+    rms = np.sqrt(np.mean(frames * frames, axis=1))
+    loud = np.nonzero(rms > thr)[0]
+    if loud.size == 0:
+        return wav
+    start = max(0, int(loud[0] * win) - int(sr * 0.04))
+    return wav[start:] if start > 0 else wav
+
+
+def normalize_loudness(wav, dbfs):
+    """Chuẩn hoá âm lượng về mức RMS mục tiêu (dBFS), kèm chặn đỉnh ≤0.97 để không
+    méo. dbfs=0 → bỏ qua. Mẫu gần như im lặng thì giữ nguyên."""
+    wav = np.asarray(wav, dtype=np.float32).reshape(-1)
+    if not dbfs or wav.size == 0:
+        return wav
+    rms = float(np.sqrt(np.mean(wav * wav)))
+    if rms < 1e-4:
+        return wav
+    gain = (10.0 ** (dbfs / 20.0)) / rms
+    peak = float(np.max(np.abs(wav)))
+    if peak * gain > 0.97:                 # không để vượt đỉnh gây méo
+        gain = 0.97 / peak
+    return (wav * gain).astype(np.float32)
+
+
+def prep_voxcpm_ref(path, tmp_files, pad=True):
+    """Dọn giọng mẫu trước khi đưa vào VoxCPM: đưa về mono + tần số lấy mẫu của model,
+    cắt lặng hai đầu, chuẩn hoá âm lượng (VOXCPM_REF_DBFS), rồi tuỳ chọn đệm lặng sạch
+    hai đầu (VOXCPM_REFPAD — chỉ hữu ích cho reference THUẦN, giảm "âm lạ" đầu đoạn;
+    với chế độ kèm prompt thì pad=False để không thêm khoảng nghỉ). Ghi file tạm (dọn
+    qua tmp_files); lỗi -> dùng mẫu gốc."""
     try:
         import soundfile as sf
         wav, sr = sf.read(path, dtype="float32", always_2d=False)
-        if getattr(wav, "ndim", 1) > 1:
+        if getattr(wav, "ndim", 1) > 1:    # stereo -> mono
             wav = wav.mean(axis=1)
-        wav = trim_trailing_silence(np.asarray(wav, dtype=np.float32).reshape(-1), sr)
+        wav = np.asarray(wav, dtype=np.float32).reshape(-1)
+        target_sr = int(getattr(MODEL, "sample_rate", 0) or sr)
+        if target_sr and sr != target_sr:  # về đúng SR của model (tránh resample nội bộ)
+            try:
+                import librosa
+                wav = librosa.resample(wav, orig_sr=sr, target_sr=target_sr)
+                sr = target_sr
+            except Exception as e:
+                log("không resample được giọng mẫu VoxCPM, giữ SR gốc:", e)
+        wav = trim_leading_silence(trim_trailing_silence(wav, sr), sr)
         if wav.size < int(sr * 0.3):       # mẫu quá ngắn/cắt hụt -> giữ nguyên bản
             return path
-        pad = np.zeros(int(sr * VOXCPM_REFPAD), dtype=np.float32)
-        wav = np.concatenate([pad, wav, pad])
+        wav = normalize_loudness(wav, VOXCPM_REF_DBFS)
+        if pad and VOXCPM_REFPAD > 0:
+            silence = np.zeros(int(sr * VOXCPM_REFPAD), dtype=np.float32)
+            wav = np.concatenate([silence, wav, silence])
         tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
         tmp.close()
         sf.write(tmp.name, wav, sr)
@@ -1223,13 +1304,21 @@ def synthesize(req, job):
             run = lambda g: MODEL.synth(g, voice)
         else:  # voxcpm (model clone nâng cao duy nhất) — luôn để nguyên đoạn
             text = space_after_punct(text)   # dấu cách sau dấu câu → nghỉ đều ở dấu câu
-            ref = resolve_ref(req)   # một giọng mẫu được chọn (preset hoặc cá nhân)
+            ref_raw = resolve_ref(req)   # một giọng mẫu được chọn (preset hoặc cá nhân)
             mode = (req.get("vox_mode") or "reference").strip()
             if mode not in VOXCPM_MODES:
                 mode = "reference"
-            if mode in ("reference", "ref_continuation"):  # dọn mẫu để bớt âm lạ đầu đoạn
-                ref = prep_voxcpm_ref(ref, tmp_files)
-            prompt_wav, prompt_text = voxcpm_prompt(req, mode, tmp_files)
+            prompt_wav, prompt_text = voxcpm_prompt(req, mode, tmp_files)   # audio đoạn trước (nếu nối tiếp)
+            ref_text = resolve_ref_text(req)   # lời thoại tin cậy của giọng mẫu (nếu có)
+            # BÁM GIỌNG GỐC: ở reference, nếu có lời mẫu tin cậy thì kèm audio+lời mẫu
+            # (prompt) cạnh reference — không đệm lặng (pad=False) để prompt không thêm
+            # khoảng nghỉ. Không có lời mẫu → reference thuần (đệm lặng như cũ).
+            use_refprompt = mode == "reference" and VOXCPM_REFPROMPT and bool(ref_text) and not prompt_wav
+            ref = ref_raw
+            if mode in ("reference", "ref_continuation"):  # dọn mẫu: mono/SR/âm lượng/cắt lặng
+                ref = prep_voxcpm_ref(ref_raw, tmp_files, pad=not use_refprompt)
+            if use_refprompt:
+                prompt_wav, prompt_text = ref, normalize_vi(ref_text)
             global_desc = (req.get("desc") or "").strip()
             if mode == "reference":
                 # Cảm xúc = MÔ TẢ bằng lời: {mô tả} trong text cắt theo từng đoạn,
