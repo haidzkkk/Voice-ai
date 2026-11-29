@@ -679,16 +679,38 @@ def voxcpm_snapshot(repo):
     from huggingface_hub import hf_hub_download, list_repo_files
     dest = Path(ARGS.data) / "models" / "voxcpm"
     dest.mkdir(parents=True, exist_ok=True)
+    # Tải nhanh hơn: bật hf_transfer (tải đa luồng của HF) nếu đã cài. Chỉ bật khi
+    # import được, vì bật env mà thiếu gói thì huggingface_hub sẽ báo lỗi.
     try:
-        files = [f for f in list_repo_files(repo) if f not in {".gitattributes", "README.md"}]
+        import hf_transfer  # noqa: F401
+        os.environ.setdefault("HF_HUB_ENABLE_HF_TRANSFER", "1")
+    except Exception:
+        pass
+    # Chỉ tải những file CẦN để gen (config/tokenizer/model/vae/code); bỏ ảnh, audio
+    # mẫu, demo... trong repo -> lần đầu tải nhẹ và nhanh hơn.
+    def _needed(name):
+        base = name.rsplit("/", 1)[-1].lower()
+        if base in {".gitattributes", "readme.md"}:
+            return False
+        if base.endswith((".json", ".txt", ".py", ".model", ".pth", ".safetensors")):
+            return True
+        return any(k in base for k in ("tokeniz", "audiovae", "config", "vocab", "merges", "special"))
+    try:
+        files = [f for f in list_repo_files(repo) if _needed(f)]
+        if not files:
+            files = list(VOXCPM_FILES)
     except Exception as e:
         log("VoxCPM: không liệt kê được file repo, dùng danh sách mặc định:", e)
         files = list(VOXCPM_FILES)
+    # CDN chính trước; nghẽn thì chuyển mirror (mạng VN thường nhanh hơn qua mirror).
+    mirror = os.environ.get("GIONGAI_HF_MIRROR", "https://hf-mirror.com").strip()
     for i, name in enumerate(files):
-        STATE["detail"] = f"Đang tải model VoxCPM2 ({i + 1}/{len(files)} file, tổng ~5 GB, chỉ lần đầu)…"
+        STATE["detail"] = f"Đang tải model VoxCPM2 ({i + 1}/{len(files)} file, chỉ lần đầu)…"
         last = None
         for attempt in range(6):
             try:
+                if attempt >= 2 and mirror and mirror != "-":
+                    os.environ["HF_ENDPOINT"] = mirror  # đổi sang mirror khi CDN chính nghẽn
                 hf_hub_download(repo_id=repo, filename=name, local_dir=str(dest))
                 last = None
                 break
@@ -697,7 +719,9 @@ def voxcpm_snapshot(repo):
                 log(f"VoxCPM: tải {name} lỗi (thử lại {attempt + 1}/6):", e)
                 time.sleep(3 * (attempt + 1))
         if last is not None:
+            os.environ.pop("HF_ENDPOINT", None)
             raise RuntimeError(f"Không tải được {name}: {last}")
+    os.environ.pop("HF_ENDPOINT", None)  # trả CDN chính cho các lần tải sau
     STATE.pop("download", None)
     # Kiểm tra snapshot đúng VoxCPM2 (tránh đọc nhầm sang model V1).
     try:
@@ -732,6 +756,12 @@ class VoxCPMModel:
         except Exception:
             pass
         self.device, self.device_name = pick_torch_device()
+        # VoxCPM2 chỉ hỗ trợ GPU (NVIDIA CUDA, hoặc GPU Apple trên máy Mac).
+        # Chạy CPU quá chậm nên chặn hẳn, báo rõ để người dùng chuyển sang VieNeu.
+        if self.device not in ("cuda", "mps"):
+            raise RuntimeError("VoxCPM2 cần GPU NVIDIA (CUDA) nhưng không thấy GPU khả dụng. "
+                               "Hãy cập nhật driver NVIDIA (bản 570 trở lên) rồi mở lại tool, "
+                               "hoặc dùng mô hình Tiêu chuẩn (VieNeu).")
         STATE["detail"] = "Đang tải VoxCPM2 (model ~5 GB, chỉ lần đầu)…"
         local = voxcpm_snapshot(self.REPO)  # tải chống-treo rồi nạp từ thư mục local
         # device truyền thẳng; optimize (torch.compile) chỉ chạy được trên CUDA

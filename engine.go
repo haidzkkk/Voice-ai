@@ -539,7 +539,7 @@ func doInstall(m *modelDef, gpu bool) {
 		// sea-g2p: chuẩn hoá tiếng Việt (đọc số/ký hiệu thành chữ) — giảm đọc
 		// thừa/sai ở chỗ có số. Thiếu nó thì normalize_vi chỉ lower-case.
 		args := []string{"pip", "install", "--python", py, "--index-strategy", "unsafe-best-match",
-			"--constraint", constraintName, "voxcpm==2.0.3", "sea-g2p", "lameenc", "soundfile", "librosa"}
+			"--constraint", constraintName, "voxcpm==2.0.3", "sea-g2p", "lameenc", "soundfile", "librosa", "hf_transfer"}
 		args = append(args, runtimePackages(runtime.GOOS)...)
 		if index := torchIndex(gpu, runtime.GOOS); index != "" {
 			args = append(args, "--extra-index-url", index)
@@ -566,6 +566,14 @@ func startInstall(id string, gpu bool) error {
 	}
 	if m.ID != "vieneu" && readMarker() == nil {
 		return errors.New("hãy cài giọng AI nâng cao (VieNeu) trước")
+	}
+	// VoxCPM2 nặng, chạy CPU gần như vô dụng -> chỉ cho chạy GPU NVIDIA.
+	// Máy không có NVIDIA thì chặn cài luôn (không fallback CPU) và chỉ dẫn qua VieNeu.
+	if m.ID == "voxcpm" && runtime.GOOS != "darwin" { // Mac chạy GPU Apple (MPS), không cần NVIDIA
+		if !detectGPU().Nvidia {
+			return errors.New("VoxCPM2 cần card NVIDIA (CUDA). Máy này không có card NVIDIA — hãy dùng mô hình Tiêu chuẩn (VieNeu).")
+		}
+		gpu = true // luôn cài bản CUDA cho VoxCPM
 	}
 	instMu.Lock()
 	defer instMu.Unlock()

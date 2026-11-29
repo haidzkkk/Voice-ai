@@ -395,8 +395,8 @@ img,video,audio,svg,canvas{max-width:100%}
     };
   })();
   // Phiên bản của bản web này + phiên bản engine tối thiểu cần (so với /api/version).
-  var WEB_VERSION='1.9.12';
-  var REQUIRED_ENGINE_VERSION='1.8.1';
+  var WEB_VERSION='1.9.13';
+  var REQUIRED_ENGINE_VERSION='1.8.2';
   function setVerInfo(engineVer){
     var e=document.getElementById('verInfo'); if(!e) return;
     e.textContent='Web v'+WEB_VERSION+' · Server local '+(engineVer?('v'+engineVer):'chưa nối');
@@ -481,6 +481,19 @@ img,video,audio,svg,canvas{max-width:100%}
       showOpen(isInstalled());
       ping(); // chỉ dò trạng thái, KHÔNG tự mở engine khi vào web
       timer=setInterval(function(){ ping(); }, 5000); // dò đều để phát hiện engine bật/tắt
+      // Web tĩnh (GitHub Pages) hay bị trình duyệt cache: tự dò version.txt, có bản
+      // mới thì hiện banner "Tải lại" để người dùng cập nhật mà không phải reload tay.
+      var webUpdShown=false;
+      function checkWebUpdate(){
+        fetch('version.txt?t='+Date.now(),{cache:'no-store'})
+          .then(function(r){ return r.ok?r.text():Promise.reject(); })
+          .then(function(t){ t=(t||'').trim();
+            if(t && t!==WEB_VERSION && !webUpdShown){ webUpdShown=true;
+              var b=document.getElementById('webUpdate'); if(b) b.classList.remove('hide'); }
+          }).catch(function(){});
+      }
+      var rb=document.getElementById('webUpdateBtn'); if(rb) rb.onclick=function(){ location.reload(); };
+      checkWebUpdate(); setInterval(checkWebUpdate, 60000);
       window.addEventListener('focus', function(){ ping(); }); // quay lại tab kiểm tra ngay
       // Đóng tab → báo engine tắt (nếu beacon lỗi, engine vẫn tự tắt sau ~90s mất heartbeat).
       function bye(){ try{ navigator.sendBeacon(ENGINE_BASE+'/api/web-closing'); }catch(e){} }
@@ -543,8 +556,12 @@ img,video,audio,svg,canvas{max-width:100%}
     </div>
   </div>
   <div id="engineUpdate" class="hide" style="margin:0 0 14px;padding:10px 14px;border-radius:12px;border:1px solid var(--accent);background:var(--accent-soft);color:var(--ink);display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-    <span style="flex:1;min-width:200px">Có bản server local mới hơn (bạn đang dùng <b id="engineUpdateVer">?</b>, cần <b>1.8.1</b>). Tải về để dùng tính năng mới nhất.</span>
+    <span style="flex:1;min-width:200px">Có bản server local mới hơn (bạn đang dùng <b id="engineUpdateVer">?</b>, cần <b>1.8.2</b>). Tải về để dùng tính năng mới nhất.</span>
     <a class="btn" href="https://raw.githubusercontent.com/haidzkkk/Voice-ai/main/dist/GiongAI.exe" download>Cập nhật server local</a>
+  </div>
+  <div id="webUpdate" class="hide" style="margin:0 0 14px;padding:10px 14px;border-radius:12px;border:1px solid var(--accent);background:var(--accent-soft);color:var(--ink);display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+    <span style="flex:1;min-width:200px">Có bản giao diện mới. Tải lại trang để cập nhật.</span>
+    <button class="btn" id="webUpdateBtn" type="button">Tải lại</button>
   </div>
   <div id="engineGate" class="hide" style="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(10,8,16,.55);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)">
     <div style="width:min(620px,100%);max-height:92vh;overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);padding:0;display:flex;flex-direction:column">
@@ -1608,17 +1625,23 @@ function renderF5(st){
   show('#vnVoiceUI', !onF5 || f5Ready);
   $('#f5InstallBtn').disabled = !!otherInstalling;
   if(onF5 && !f.installed){
-    const canGpu = st.os==='windows' || st.os==='linux';
-    show('#f5GpuWrap', canGpu);
-    // CPU is the default; NVIDIA downloads are explicitly selected by the user.
-    $('#f5Size').textContent = (canGpu && $('#f5Gpu').checked) ? 'nhiều GB gồm thư viện CUDA và model' : 'vài GB gồm thư viện CPU và model';
+    // VoxCPM chỉ chạy GPU: ẩn hẳn ô chọn card, luôn cài bản CUDA.
+    show('#f5GpuWrap', false);
+    const mac = st.os==='darwin';
+    const noNvidia = !mac && !!gpu && !gpu.nvidia; // đã dò xong + không có NVIDIA
+    const gpuUnknown = !mac && !gpu;               // chưa dò xong lần đầu
+    $('#f5Size').textContent = 'vài GB gồm thư viện CUDA và model';
     const n = $('#f5GpuNote'); let t = '';
-    if(st.os==='darwin') t = 'Máy Mac: chạy bằng GPU của chip Apple.';
+    if(mac) t = 'Máy Mac: chạy bằng GPU của chip Apple.';
     else if(gpu && gpu.nvidia){
       const gb = gpu.vramMB ? gpu.vramMB/1024 : 0;
-      t = 'Card ' + gpu.name + (gb?' ('+gb.toFixed(0)+' GB)':'') + (gb && gb<3 ? ': hơi ít bộ nhớ, có thể phải dùng CPU.' : ': đủ để chạy '+name+'.');
-    } else if(st.os==='windows') t = 'Không thấy card NVIDIA: '+name+' sẽ chạy bằng CPU và khá chậm.';
+      t = 'Card ' + gpu.name + (gb?' ('+gb.toFixed(0)+' GB)':'') + (gb && gb<3 ? ': hơi ít bộ nhớ, có thể không đủ.' : ': đủ để chạy '+name+'.');
+    } else if(gpuUnknown) t = 'Đang kiểm tra card đồ hoạ…';
+    else t = name + ' cần card NVIDIA (CUDA). Máy này không có card NVIDIA — hãy dùng mô hình Tiêu chuẩn (VieNeu) ở trên.';
     n.textContent = t; show('#f5GpuNote', !!t);
+    // Không có NVIDIA (hoặc chưa dò xong) -> ẩn/khoá nút cài, chỉ dẫn qua VieNeu.
+    show('#f5InstallBtn', !noNvidia);
+    $('#f5InstallBtn').disabled = !!otherInstalling || noNvidia || gpuUnknown;
   }
   if(onF5 && busy){
     $('#f5BusyText').textContent = f.installing ? (st.step||('Đang cài '+name+'…')) : (fe.detail || ('Đang khởi động '+name+'…'));
@@ -1642,8 +1665,8 @@ function renderF5(st){
 
 $('#f5Gpu').onchange = ()=>{ $('#f5Gpu').dataset.touched = 1; if(lastSt) renderF5(lastSt); };
 $('#f5InstallBtn').onclick = async ()=>{
-  const g = !$('#f5GpuWrap').classList.contains('hide') && $('#f5Gpu').checked;
-  const r = await fetch('/api/engine/install',{method:'POST',body:JSON.stringify({model:vmodel, gpu:g})});
+  // VoxCPM luôn cài bản GPU (server cũng ép gpu=true + chặn máy không NVIDIA).
+  const r = await fetch('/api/engine/install',{method:'POST',body:JSON.stringify({model:vmodel, gpu:true})});
   if(!r.ok) alert(await r.text());
   pollEngine();
 };
