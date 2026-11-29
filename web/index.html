@@ -395,8 +395,8 @@ img,video,audio,svg,canvas{max-width:100%}
     };
   })();
   // Phiên bản của bản web này + phiên bản engine tối thiểu cần (so với /api/version).
-  var WEB_VERSION='1.9.13';
-  var REQUIRED_ENGINE_VERSION='1.8.2';
+  var WEB_VERSION='1.9.14';
+  var REQUIRED_ENGINE_VERSION='1.8.3';
   function setVerInfo(engineVer){
     var e=document.getElementById('verInfo'); if(!e) return;
     e.textContent='Web v'+WEB_VERSION+' · Server local '+(engineVer?('v'+engineVer):'chưa nối');
@@ -556,7 +556,7 @@ img,video,audio,svg,canvas{max-width:100%}
     </div>
   </div>
   <div id="engineUpdate" class="hide" style="margin:0 0 14px;padding:10px 14px;border-radius:12px;border:1px solid var(--accent);background:var(--accent-soft);color:var(--ink);display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-    <span style="flex:1;min-width:200px">Có bản server local mới hơn (bạn đang dùng <b id="engineUpdateVer">?</b>, cần <b>1.8.2</b>). Tải về để dùng tính năng mới nhất.</span>
+    <span style="flex:1;min-width:200px">Có bản server local mới hơn (bạn đang dùng <b id="engineUpdateVer">?</b>, cần <b>1.8.3</b>). Tải về để dùng tính năng mới nhất.</span>
     <a class="btn" href="https://raw.githubusercontent.com/haidzkkk/Voice-ai/main/dist/GiongAI.exe" download>Cập nhật server local</a>
   </div>
   <div id="webUpdate" class="hide" style="margin:0 0 14px;padding:10px 14px;border-radius:12px;border:1px solid var(--accent);background:var(--accent-soft);color:var(--ink);display:flex;gap:10px;align-items:center;flex-wrap:wrap">
@@ -1556,7 +1556,8 @@ function renderModelDownload(prefix, model, visible){
     bar.removeAttribute('value');
     text = `Đang kiểm tra file / kết nối… (${bytes(done)} đã tải)`;
   }
-  $('#'+prefix+'DownloadText').textContent = `${download.repo || ''} / ${download.file}: ${text}`;
+  const fileLabel = download.count ? `${download.file} (${download.index}/${download.count})` : download.file;
+  $('#'+prefix+'DownloadText').textContent = `${download.repo || ''} / ${fileLabel}: ${text}`;
 }
 
 function renderEngine(st){

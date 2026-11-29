@@ -676,7 +676,9 @@ def voxcpm_snapshot(repo):
     phát triển, symlink trong cache hỏng khiến file lắp ráp sai -> đọc nhầm sang
     model V1 (tìm pytorch_model.bin). Ở đây tải thẳng từng file có timeout + thử
     lại vào local_dir (file thật), kiểm tra đúng VoxCPM2, rồi nạp từ thư mục đó."""
-    from huggingface_hub import hf_hub_download, list_repo_files
+    from huggingface_hub import hf_hub_download, list_repo_files, file_download
+    import inspect
+    from tqdm.auto import tqdm as _tqdm
     dest = Path(ARGS.data) / "models" / "voxcpm"
     dest.mkdir(parents=True, exist_ok=True)
     # Tải nhanh hơn: bật hf_transfer (tải đa luồng của HF) nếu đã cài. Chỉ bật khi
@@ -702,16 +704,54 @@ def voxcpm_snapshot(repo):
     except Exception as e:
         log("VoxCPM: không liệt kê được file repo, dùng danh sách mặc định:", e)
         files = list(VOXCPM_FILES)
+    # Báo tiến độ BYTE thật ra popup (qua STATE["download"] -> /health) để người
+    # dùng thấy đang tải đến đâu/xong chưa, thay vì popup đứng im ở file 5GB.
+    # (Giống VieNeu; hf_transfer vẫn gọi lại .update() vào tqdm này.)
+    cur = {"file": "", "i": 0}
+    total_files = 0
+
+    class _VoxDL(_tqdm):
+        def __init__(self, *a, **kw):
+            kw.pop("name", None)
+            kw["disable"] = False
+            super().__init__(*a, **kw)
+            self._pub()
+
+        def display(self, *a, **kw):
+            pass
+
+        def _pub(self):
+            STATE["download"] = {"repo": repo, "file": cur["file"],
+                                 "index": cur["i"], "count": total_files,
+                                 "done": int(self.n), "total": int(self.total or 0),
+                                 "status": "downloading"}
+
+        def update(self, n=1):
+            r = super().update(n)
+            self._pub()
+            return r
+
+    use_tqdm = "tqdm_class" in inspect.signature(hf_hub_download).parameters
     # CDN chính trước; nghẽn thì chuyển mirror (mạng VN thường nhanh hơn qua mirror).
     mirror = os.environ.get("GIONGAI_HF_MIRROR", "https://hf-mirror.com").strip()
+    total_files = len(files)
     for i, name in enumerate(files):
+        cur["file"], cur["i"] = name, i + 1
         STATE["detail"] = f"Đang tải model VoxCPM2 ({i + 1}/{len(files)} file, chỉ lần đầu)…"
         last = None
         for attempt in range(6):
             try:
                 if attempt >= 2 and mirror and mirror != "-":
                     os.environ["HF_ENDPOINT"] = mirror  # đổi sang mirror khi CDN chính nghẽn
-                hf_hub_download(repo_id=repo, filename=name, local_dir=str(dest))
+                if use_tqdm:
+                    hf_hub_download(repo_id=repo, filename=name, local_dir=str(dest), tqdm_class=_VoxDL)
+                else:  # huggingface_hub <1.0: không có tham số tqdm_class
+                    original = file_download.tqdm
+                    file_download.tqdm = _VoxDL
+                    try:
+                        hf_hub_download(repo_id=repo, filename=name, local_dir=str(dest))
+                    finally:
+                        file_download.tqdm = original
                 last = None
                 break
             except Exception as e:  # timeout/nghẽn mạng -> thử lại, tiếp tục từ chỗ dở
@@ -720,6 +760,7 @@ def voxcpm_snapshot(repo):
                 time.sleep(3 * (attempt + 1))
         if last is not None:
             os.environ.pop("HF_ENDPOINT", None)
+            STATE.pop("download", None)
             raise RuntimeError(f"Không tải được {name}: {last}")
     os.environ.pop("HF_ENDPOINT", None)  # trả CDN chính cho các lần tải sau
     STATE.pop("download", None)
