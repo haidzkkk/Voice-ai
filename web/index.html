@@ -395,7 +395,7 @@ img,video,audio,svg,canvas{max-width:100%}
     };
   })();
   // Phiên bản của bản web này + phiên bản engine tối thiểu cần (so với /api/version).
-  var WEB_VERSION='1.9.14';
+  var WEB_VERSION='1.9.15';
   var REQUIRED_ENGINE_VERSION='1.8.3';
   function setVerInfo(engineVer){
     var e=document.getElementById('verInfo'); if(!e) return;
@@ -1506,15 +1506,27 @@ function updateGo(){
 async function pollEngine(first){
   clearTimeout(vnTimer);
   if(engine!=='vieneu') return;
-  let st;
-  try{ st = await (await fetch('/api/engine/status?autostart=vieneu'+(isAdv()?','+vmodel:'')+(first||!gpu?'&probe=1':''))).json(); }
-  catch(e){ vnTimer = setTimeout(pollEngine, 2000); return; }
-  if(st.gpu) gpu = st.gpu;
-  lastSt = st;
-  renderEngine(st);
-  const settledOne = m => { const e = m.engine||{}; return !m.installing && (!m.installed || e.state==='ready' || e.state==='error' || (!m.running && m.engineErr)); };
-  const adv = (st.models||{})[vmodel] || {};
-  const settled = settledOne(st) && (!isAdv() || settledOne(adv)) && !st.installingModel;
+  let settled = false;
+  try{
+    // Timeout để request không treo vô hạn làm đứng vòng poll (nhất là lúc cài nặng).
+    const ctl = new AbortController();
+    const to = setTimeout(function(){ try{ctl.abort();}catch(_){} }, 8000);
+    let st;
+    try{
+      st = await (await fetch('/api/engine/status?autostart=vieneu'+(isAdv()?','+vmodel:'')+(first||!gpu?'&probe=1':''),{signal:ctl.signal})).json();
+    } finally { clearTimeout(to); }
+    if(st.gpu) gpu = st.gpu;
+    lastSt = st;
+    renderEngine(st);
+    const settledOne = m => { const e = m.engine||{}; return !m.installing && (!m.installed || e.state==='ready' || e.state==='error' || (!m.running && m.engineErr)); };
+    const adv = (st.models||{})[vmodel] || {};
+    settled = settledOne(st) && (!isAdv() || settledOne(adv)) && !st.installingModel;
+  }catch(e){
+    // Lỗi mạng/timeout HOẶC lỗi render: TUYỆT ĐỐI không để vòng poll chết (nếu không
+    // tab sẽ đứng im ở trạng thái cũ, phải mở tab mới mới thấy) -> luôn hẹn lại.
+    try{ console.warn('pollEngine lỗi, sẽ thử lại:', e); }catch(_){}
+    vnTimer = setTimeout(pollEngine, 2000); return;
+  }
   vnTimer = setTimeout(pollEngine, settled ? 5000 : 1200);
 }
 
