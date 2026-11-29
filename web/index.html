@@ -395,7 +395,7 @@ img,video,audio,svg,canvas{max-width:100%}
     };
   })();
   // Phiên bản của bản web này + phiên bản engine tối thiểu cần (so với /api/version).
-  var WEB_VERSION='1.9.16';
+  var WEB_VERSION='1.9.17';
   var REQUIRED_ENGINE_VERSION='1.8.3';
   function setVerInfo(engineVer){
     var e=document.getElementById('verInfo'); if(!e) return;
@@ -737,13 +737,15 @@ img,video,audio,svg,canvas{max-width:100%}
         </div>
         <div id="vnPanel" class="hide">
           <div id="vnSetup" class="hide">
+            <div id="vnSetupTitle" style="font-weight:700;font-size:15px;margin:0 0 8px">Cài model — Bản Tiêu chuẩn</div>
+            <div id="vnAdvHint" class="hide" style="margin:0 0 10px;padding:9px 12px;border-radius:10px;border:1px solid var(--accent);background:var(--accent-soft);font-size:13px;line-height:1.45">Bạn đang ở <b>bản Nâng cao</b>. Bản Nâng cao mượn 25 giọng của <b>bản Tiêu chuẩn</b> làm giọng mẫu, nên cần cài <b>bản Tiêu chuẩn</b> trước (tải ~1&nbsp;GB). Cài xong, nút cài <b>bản Nâng cao</b> sẽ hiện ngay bên dưới.</div>
             <p class="lead">25 giọng tiếng Việt tự nhiên chia theo miền Bắc · Trung · Nam, và <b>giọng cá nhân</b> nhân bản từ vài giây ghi âm. Chạy hoàn toàn trên máy bạn, miễn phí (mô hình mã nguồn mở VieNeu-TTS).</p>
             <ul class="facts">
               <li>Cài một lần, tự động: tải khoảng <b id="vnSize">1 GB</b>, mất 5–15 phút tùy mạng.</li>
               <li id="vnGpuNote" class="hide"></li>
             </ul>
             <label class="check hide" id="gpuWrap"><input type="checkbox" id="gpuChk"> Dùng card NVIDIA để chạy nhanh hơn (tải thêm ~2,5 GB)</label>
-            <button class="btn primary" id="installBtn" style="margin-top:12px">Cài giọng AI nâng cao</button>
+            <button class="btn primary" id="installBtn" style="margin-top:12px">Cài bản Tiêu chuẩn</button>
           </div>
           <div id="vnBusy" class="hide">
             <div class="busy"><span class="spin"></span><span id="vnBusyText">Đang cài đặt…</span></div>
@@ -766,7 +768,8 @@ img,video,audio,svg,canvas{max-width:100%}
           <div id="vnReady" class="hide">
             <div id="f5Box" class="hide">
               <div id="f5Setup" class="hide">
-                <p class="lead">VoxCPM2 (OpenBMB) clone giọng đa ngôn ngữ. Mô hình lớn: cần máy mạnh, tốt nhất có card NVIDIA; chạy CPU sẽ rất chậm. Giấy phép Apache-2.0.</p>
+                <div style="font-weight:700;font-size:15px;margin:0 0 8px">Cài model — Bản Nâng cao</div>
+                <p class="lead">Bản Nâng cao (VoxCPM2): nhân bản giọng từ 25 giọng Việt dựng sẵn hoặc từ giọng bạn tự ghi âm. Mô hình lớn, <b>cần card NVIDIA</b> (chạy CPU rất chậm nên bản này chỉ bật khi có card). Mã nguồn mở Apache-2.0.</p>
                 <ul class="facts"><li>Tải khoảng <b id="f5Size">tùy chế độ CPU / NVIDIA</b> (một lần).</li><li id="f5GpuNote" class="hide"></li></ul>
                 <label class="check hide" id="f5GpuWrap"><input type="checkbox" id="f5Gpu"> Dùng card NVIDIA (nhanh hơn nhiều)</label>
                 <button class="btn primary" id="f5InstallBtn" style="margin-top:12px">Cài VoxCPM2</button>
@@ -1348,7 +1351,7 @@ async function generate(){
   }
   let body;
   if(engine==='vieneu'){
-    if(!vnReady){ setMsg('Giọng AI nâng cao chưa sẵn sàng.', true); return; }
+    if(!vnReady){ setMsg('Bản Tiêu chuẩn chưa sẵn sàng.', true); return; }
     const v = $('#vvoice').value;
     if(!v){ setMsg('Hãy chọn giọng đọc.', true); return; }
     const custom = v.startsWith('c:');
@@ -1585,6 +1588,12 @@ function renderEngine(st){
   show('#vnBusy', busy); show('#vnError', !!err && !st.installing); show('#vnReady', vnReady);
   show('#pvCard', vnReady); show('#voiceLibraryNotice',!vnReady);
   if(!st.installed){
+    // Khi user đang ở tab Nâng cao mà chưa cài Tiêu chuẩn: nói rõ đây là bước 1
+    // (Nâng cao mượn giọng Tiêu chuẩn làm mẫu nên phải cài Tiêu chuẩn trước).
+    const advCtx = isAdv();
+    show('#vnAdvHint', advCtx);
+    $('#vnSetupTitle').textContent = advCtx ? 'Cài model — Bản Tiêu chuẩn (bước 1 cho Nâng cao)' : 'Cài model — Bản Tiêu chuẩn';
+    $('#installBtn').textContent = advCtx ? 'Cài bản Tiêu chuẩn (bước 1)' : 'Cài bản Tiêu chuẩn';
     const win = st.os==='windows';
     show('#gpuWrap', win || st.os==='linux');
     if(nvidia && !$('#gpuChk').dataset.touched) $('#gpuChk').checked = true;
@@ -1618,8 +1627,8 @@ function renderF5(st){
   f5Ready = onF5 && !!(f.installed && f.running && fe.state==='ready');
   const name = advName();
   if(onF5){
-    $('#f5InstallBtn').textContent='Cài '+name;
-    $('#f5Reinstall').textContent='Cài lại '+name;
+    $('#f5InstallBtn').textContent='Cài bản Nâng cao ('+name+')';
+    $('#f5Reinstall').textContent='Cài lại bản Nâng cao';
     const lead=$('#f5Setup .lead'); if(lead) lead.textContent=ADV_DESC[vmodel]||'';
   }
   const err = f.installErr || (f.installed && !f.running && f.engineErr) || (fe.state==='error' && fe.error);
@@ -1650,7 +1659,7 @@ function renderF5(st){
       const gb = gpu.vramMB ? gpu.vramMB/1024 : 0;
       t = 'Card ' + gpu.name + (gb?' ('+gb.toFixed(0)+' GB)':'') + (gb && gb<3 ? ': hơi ít bộ nhớ, có thể không đủ.' : ': đủ để chạy '+name+'.');
     } else if(gpuUnknown) t = 'Đang kiểm tra card đồ hoạ…';
-    else t = name + ' cần card NVIDIA (CUDA). Máy này không có card NVIDIA — hãy dùng mô hình Tiêu chuẩn (VieNeu) ở trên.';
+    else t = 'Bản Nâng cao cần card NVIDIA (CUDA). Máy này không có card NVIDIA — hãy chuyển sang tab “Tiêu chuẩn” ở trên để dùng.';
     n.textContent = t; show('#f5GpuNote', !!t);
     // Không có NVIDIA (hoặc chưa dò xong) -> ẩn/khoá nút cài, chỉ dẫn qua VieNeu.
     show('#f5InstallBtn', !noNvidia);
@@ -1704,7 +1713,7 @@ async function install(){
 }
 $('#installBtn').onclick = install;
 $('#reinstallBtn').onclick = async ()=>{
-  if(!confirm('Cài lại giọng AI nâng cao? (Giọng cá nhân của bạn vẫn được giữ.)')) return;
+  if(!confirm('Cài lại bản Tiêu chuẩn? (Giọng cá nhân của bạn vẫn được giữ.)')) return;
   await fetch('/api/engine/uninstall?model=vieneu',{method:'POST'}); vnReady=false; pollEngine(true);
 };
 $('#retryBtn').onclick = async ()=>{ await fetch('/api/engine/restart?model=vieneu',{method:'POST'}); pollEngine(); };

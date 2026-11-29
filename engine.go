@@ -565,7 +565,7 @@ func startInstall(id string, gpu bool) error {
 		return err
 	}
 	if m.ID != "vieneu" && readMarker() == nil {
-		return errors.New("hãy cài giọng AI nâng cao (VieNeu) trước")
+		return errors.New("hãy cài bản Tiêu chuẩn (VieNeu) trước")
 	}
 	// VoxCPM2 nặng, chạy CPU gần như vô dụng -> chỉ cho chạy GPU NVIDIA.
 	// Máy không có NVIDIA thì chặn cài luôn (không fallback CPU) và chỉ dẫn qua VieNeu.
