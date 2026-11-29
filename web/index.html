@@ -395,7 +395,7 @@ img,video,audio,svg,canvas{max-width:100%}
     };
   })();
   // Phiên bản của bản web này + phiên bản engine tối thiểu cần (so với /api/version).
-  var WEB_VERSION='1.9.18';
+  var WEB_VERSION='1.9.19';
   var REQUIRED_ENGINE_VERSION='1.8.3';
   function setVerInfo(engineVer){
     var e=document.getElementById('verInfo'); if(!e) return;
@@ -2591,9 +2591,17 @@ document.addEventListener('engine:up', function(){ try{ loadVoices(); loadHistor
     var hc=$id('histCloseBtn'); if(hc) hc.onclick=function(){ var d=$id('histDialog'); if(d&&d.open) d.close(); };
     var ulo=$id('umLogout'); if(ulo) ulo.onclick=function(){ closeMenu(); if(auth) auth.signOut(); };
     setInterval(updateSaleUI, 1000);
-    // Click ra ngoài (backdrop) để đóng mọi dialog.
+    // Click ra ngoài (backdrop) để đóng mọi dialog. Chỉ đóng khi click THẬT SỰ
+    // ngoài khung: thẻ <dialog> có padding nên click vùng padding (gần viền) cũng
+    // có target===dg — phải so toạ độ với khung để không đóng nhầm khi bấm mép.
     document.querySelectorAll('dialog').forEach(function(dg){
-      dg.addEventListener('click', function(e){ if(e.target===dg){ if(dg.id==='vipDialog'&&orderUnsub){orderUnsub();orderUnsub=null;} dg.close(); } });
+      dg.addEventListener('click', function(e){
+        if(e.target!==dg) return;                 // bấm vào nội dung con → bỏ qua
+        var r=dg.getBoundingClientRect();
+        if(e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom) return; // trong khung (kể cả padding) → không đóng
+        if(dg.id==='vipDialog'&&orderUnsub){orderUnsub();orderUnsub=null;}
+        dg.close();
+      });
     });
     // Hai panel popover (Giọng / Tuỳ chỉnh) bật-tắt từ toolbar — toàn bộ control bên trong giữ nguyên.
     (function(){
