@@ -395,7 +395,7 @@ img,video,audio,svg,canvas{max-width:100%}
     };
   })();
   // Phiên bản của bản web này + phiên bản engine tối thiểu cần (so với /api/version).
-  var WEB_VERSION='1.9.15';
+  var WEB_VERSION='1.9.16';
   var REQUIRED_ENGINE_VERSION='1.8.3';
   function setVerInfo(engineVer){
     var e=document.getElementById('verInfo'); if(!e) return;
@@ -1657,8 +1657,14 @@ function renderF5(st){
     $('#f5InstallBtn').disabled = !!otherInstalling || noNvidia || gpuUnknown;
   }
   if(onF5 && busy){
-    $('#f5BusyText').textContent = f.installing ? (st.step||('Đang cài '+name+'…')) : (fe.detail || ('Đang khởi động '+name+'…'));
-    $('#f5BusySub').textContent = f.installing ? 'Có thể để tool chạy và làm việc khác. Đừng tắt tool trong lúc cài.' : 'Mỗi lần mở app cần nạp mô hình vào bộ nhớ. File đã lưu được dùng lại; chỉ tải khi còn thiếu.';
+    // 1 lần bấm cài: Giai đoạn 1 = cài thư viện GPU, xong tự chuyển Giai đoạn 2 = tải model.
+    const phase1 = !!f.installing;
+    $('#f5BusyText').textContent = phase1
+      ? ('Giai đoạn 1/2 — Cài thư viện GPU (~3 GB): ' + (st.step||('Đang cài '+name+'…')))
+      : ('Giai đoạn 2/2 — Tải model giọng (~5 GB): ' + (fe.detail || ('Đang khởi động '+name+'…')));
+    $('#f5BusySub').textContent = phase1
+      ? 'Xong bước này sẽ TỰ ĐỘNG chuyển sang Giai đoạn 2 (tải model). Cứ để tool chạy, đừng tắt — không phải bấm lại.'
+      : 'Lần đầu tải model về máy (các lần sau mở nhanh). Cứ để tool chạy, đừng tắt.';
     $('#f5Log').textContent = (st.log||[]).join('\n'); $('#f5Log').scrollTop = 1e9;
   }
   if(onF5 && err && !f.installing){
