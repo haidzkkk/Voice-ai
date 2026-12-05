@@ -437,6 +437,14 @@ Nếu nghe kém hơn, tắt bằng `GIONGAI_VOXCPM_REFPROMPT=0` hoặc xoá lờ
 | Chỉ nối khi cụm trước đã được nghe lại là **sạch** (không thì quay về giọng mẫu, tránh lan lỗi); không nối cụm có mô tả cảm xúc `{…}`; cần ASR (mặc định chỉ máy CUDA). Cụm nối tiếp bỏ cổng lặng đầu (vào tiếng sớm là bình thường), cổng ASR vẫn chạy. Tắt: `GIONGAI_VOXCPM_CHAIN=0` hoặc `chain: false` trong request | an toàn | `synthesize` |
 | Bộ đo: bài thật chạy cả **đơn** và **nối tiếp** (`_noi`), thêm bài dài `dai` (Einstein + Khổng Tử, 4 cụm, 3 ranh giới); cột mới: nhảy F0 / tốc độ ở ranh giới đoạn, số cụm nối tiếp. Baseline v1.8.7 (đơn): nhảy F0 Einstein 1.78 st (max 3.10), Khổng Tử 2.73 st (max 6.25, dòng tiêu đề) | đo lỗi 1 trực tiếp | `bench_voxcpm.py` |
 
+**engine v1.8.10 (2026-12-05) — cụm đầu bài cũng nối tiếp**
+
+| Đã làm | Sửa lỗi | Chỗ sửa |
+|---|---|---|
+| Giọng chưa có lời mẫu tin cậy: PhoWhisper-small nghe giọng mẫu (đã dọn) **một lần** (nhớ theo file + mtime), lấy đoạn cuối ≤ 6 s ở ranh giới chữ làm prompt cho cụm đầu bài và cho cụm đứng sau một cụm lỗi (thay vì vào lạnh). Mẫu nghe ra < 4 âm tiết hoặc < 80% âm tiết tiếng Việt → bỏ, giữ reference thuần. Tắt: `GIONGAI_VOXCPM_HEADPROMPT=0` | 5 (chữ đầu bài: 3/6 lỗi số còn lại ở 6.4 sai cả 3 lần sinh) | `voice_prompt`, `synthesize` |
+| Cổng lặng đầu chỉ chạy khi cụm không có prompt (có prompt thì vào tiếng sớm là bình thường; cổng ASR vẫn chạy) | tránh sinh lại thừa | `synthesize` |
+| Bộ đo: ca số cũng chạy cả đơn và nối (`_noi`), bảng số tách theo chế độ + dòng tổng | đo trực tiếp lỗi 5 | `bench_voxcpm.py` |
+
 ## 5b. Ghi chú môi trường đo (2026-12-05)
 
 - Bench: `engine/bench_voxcpm.py` (`gen` → `score`). Dữ liệu app thật ở `~/GiongAI` (engine, voices).
@@ -547,7 +555,7 @@ Bộ đo `bench_voxcpm.py`, ASR PhoWhisper-medium, seed 1000+. Có 76 lần sinh
 4. **Chữ đầu cụm (số)**: medium chấm đúng 54/60 (v1.8.7: 58/60, dao động mẫu). Small báo "đầu sai" giảm 22 → 13/60 cụm, tổng lượt sinh 80 cho 60 cụm. Chữ small nghe được cho thấy báo đúng là chính: "bà" cho "ba", "nam" cho "năm", "vốn", "mốt".
    - 3/6 lỗi còn lại: **cả 3 lần sinh đều sai** ("năm" ×2, "ba" ×1). Model sai có hệ thống khi chữ đầu là chữ đầu tiên của cả bài (cụm đầu, không có gì để nối).
    - 3/6: small nghe đúng, medium chấm sai ("chín"→"chính"/"chi chín"); chưa rõ bên nào đúng.
-5. "lễ"→"lẽ" (≈7/8) và "còn"→"con" vẫn lặp ở mọi chế độ; cần nghe tai.
+5. "lễ"→"lẽ" (≈7/8) và "còn"→"con" lặp ở mọi chế độ. **Người dùng nghe tai: giọng đọc đúng "lễ"** → lỗi của PhoWhisper-medium, bỏ qua.
 
 **Việc tiếp theo:** cụm đầu bài vẫn "vào lạnh" (không có ngữ cảnh). Hướng: cho cụm đầu nối tiếp từ chính giọng mẫu (lời mẫu tự lấy bằng ASR khi giọng chưa có `ref_text`), giống cơ chế đã sửa ranh giới đoạn.
 

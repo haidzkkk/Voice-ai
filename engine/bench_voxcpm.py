@@ -91,16 +91,14 @@ def cmd_gen(a):
     cases = suites()[a.suite]
     if a.only:
         cases = {k: v for k, v in cases.items() if re.search(a.only, k)}
-    # Bài thật chạy cả hai chế độ: đơn (mỗi cụm chỉ nghe giọng mẫu) và nối tiếp (tên ca thêm
-    # "_noi": cụm sau nghe đoạn cuối cụm trước, Phase 2). Ca số chỉ 1 cụm nên chỉ chạy một lần.
+    # Mỗi ca chạy hai chế độ: đơn (mỗi cụm chỉ nghe giọng mẫu) và nối tiếp (tên ca thêm "_noi":
+    # cụm đầu nối từ đoạn cuối giọng mẫu, cụm sau nối từ đoạn cuối cụm trước — Phase 2).
     chains = {"off": [False], "on": [True], "both": [False, True]}[a.chain]
     todo = []
-    for c in cases:
-        if c not in suites()["main"]:
-            todo += [(c, c, r, False) for r in range(a.num_runs)]
-            continue
-        for ch in chains:
-            todo += [(c + ("_noi" if ch else ""), c, r, ch) for r in range(a.long_runs if c == "dai" else a.runs)]
+    for ch in chains:
+        for c in cases:
+            n_runs = a.long_runs if c == "dai" else a.runs if c in suites()["main"] else a.num_runs
+            todo += [(c + ("_noi" if ch else ""), c, r, ch) for r in range(n_runs)]
     print(f"[bench] {len(todo)} lần sinh ({len(cases)} ca)", flush=True)
     for n, (case, src, run, ch) in enumerate(todo, 1):
         d = out / "gen" / case
@@ -123,7 +121,8 @@ def cmd_gen(a):
                 "retries": len(chunks) - job["total"],   # cụm sinh lại (cổng lặng đầu + nghe lại)
                 "asr": job.get("asr", []),                # phán xử của PhoWhisper-small từng lần
                 "asr_cuts": sum(1 for x in job.get("asr", []) if x.get("cut")),
-                "chain": job.get("chain", [])}             # đoạn cuối cụm trước dùng làm prompt
+                "chain": job.get("chain", []),             # đoạn cuối cụm trước dùng làm prompt
+                "head_prompt": job.get("head_prompt")}     # đoạn cuối giọng mẫu cho cụm đầu
         for i, (ctext, cw) in enumerate(chunks):
             sf.write(str(d / f"{run:02d}_chunk{i}.wav"), cw, sr)
             meta["chunks"].append({"text": ctext, "seconds": round(len(cw) / sr, 2)})
@@ -309,7 +308,7 @@ def score_file(E, asr, wav_path, meta):
             "asr": res.get("text", "").strip(), "ref_syll": len(ref), "errors": errors,
             "ser": round(n_err / max(1, len(ref)), 4), "sentences": sents, "gaps": gaps,
             "max_gap": max([g["dur"] for g in gaps] or [0.0]), "retries": meta.get("retries", 0),
-            "asr_cuts": meta.get("asr_cuts", 0), "chain": meta.get("chain", []),
+            "asr_cuts": meta.get("asr_cuts", 0), "chain": meta.get("chain", []), "head_prompt": meta.get("head_prompt"),
             "first_word": {"ref": first["w"], "ok": first.get("op") == "ok",
                            "dur": round(first["e"] - first["s"], 2) if "s" in first else None},
             "duration": round(len(wav) / sr, 2), "gen_seconds": meta.get("gen_seconds")}
@@ -397,6 +396,8 @@ def build_report(results, a):
             for s in r["sentences"]:
                 L.append(f"- câu {s['sent']}: {s.get('start', '?')}→{s.get('end', '?')}s, nghỉ trước {s.get('pause_before', '-')}s, "
                          f"{s.get('rate_speech', '?')} âm tiết/s, F0 {s.get('f0', '?')}Hz, biên độ {s.get('f0_range_st', '?')}st, {s.get('rms_db', '?')}dB")
+            if r.get("head_prompt"):
+                L.append(f"  - 🔗 cụm 1: nối {r['head_prompt']['sec']}s cuối giọng mẫu «{r['head_prompt']['text']}»")
             for c in r.get("chain", []):
                 L.append(f"  - 🔗 cụm {c['from'] + 1}→{c['from'] + 2}: " + (f"nối {c['sec']}s «{c['text']}»" if c.get("sec") else "không nối (cụm trước chưa sạch / không có chỗ cắt)"))
             for e in r["errors"]:
@@ -408,18 +409,27 @@ def build_report(results, a):
     num = [r for r in results if r["case"].startswith("num_")]
     if num:
         L += ["## Dò số ở đầu cụm vs giữa câu", "",
-              "| Số | Đầu cụm: đúng | Đầu cụm: độ dài chữ đầu (s) | Giữa câu: đúng | Lỗi đầu cụm thường gặp |", "|---|---|---|---|---|"]
+              "| Số | Chế độ | Đầu cụm: đúng | Đầu cụm: độ dài chữ đầu (s) | Giữa câu: đúng | Lỗi đầu cụm thường gặp | Gen TB (s) |",
+              "|---|---|---|---|---|---|---|"]
+        tot = {}
         for w in NUMBERS:
             k = w.lower()
-            head = [r for r in num if r["case"] == f"num_head_{k}"]
-            mid = [r for r in num if r["case"] == f"num_mid_{k}"]
-            if not head and not mid:
-                continue
-            hit_h = [r["first_word"]["ok"] for r in head]
-            hit_m = [not any(e["ref"] == k for e in r["errors"]) for r in mid]
-            durs = [r["first_word"]["dur"] for r in head if r["first_word"]["dur"]]
-            errs = [f"{e['op']}:{e['ref']}→{e['hyp']}" for r in head for e in r["errors"][:2]]
-            L.append(f"| {k} | {sum(hit_h)}/{len(head)} | {np.median(durs) if durs else '-'} | {sum(hit_m)}/{len(mid)} | {', '.join(errs[:4])} |")
+            for sfx, label in (("", "đơn"), ("_noi", "nối")):
+                head = [r for r in num if r["case"] == f"num_head_{k}{sfx}"]
+                mid = [r for r in num if r["case"] == f"num_mid_{k}{sfx}"]
+                if not head and not mid:
+                    continue
+                hit_h = [r["first_word"]["ok"] for r in head]
+                hit_m = [not any(e["ref"] == k for e in r["errors"]) for r in mid]
+                t = tot.setdefault(label, [0, 0, 0, 0])
+                t[0] += sum(hit_h); t[1] += len(head); t[2] += sum(hit_m); t[3] += len(mid)
+                durs = [r["first_word"]["dur"] for r in head if r["first_word"]["dur"]]
+                errs = [f"{e['op']}:{e['ref']}→{e['hyp']}" for r in head for e in r["errors"][:2]]
+                gen = np.mean([r["gen_seconds"] or 0 for r in head]) if head else float("nan")
+                L.append(f"| {k} | {label} | {sum(hit_h)}/{len(head)} | {np.median(durs) if durs else '-'} | "
+                         f"{sum(hit_m)}/{len(mid)} | {', '.join(errs[:4])} | {gen:.1f} |")
+        for label, t in tot.items():
+            L.append(f"| **tổng** | {label} | **{t[0]}/{t[1]}** | | **{t[2]}/{t[3]}** | | |")
     return "\n".join(L) + "\n"
 
 

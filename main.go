@@ -22,7 +22,7 @@ import (
 )
 
 const appID = "giongai-v1"
-const appVersion = "1.8.9" // phiên bản engine; web so sánh để gợi ý cập nhật
+const appVersion = "1.8.10" // phiên bản engine; web so sánh để gợi ý cập nhật
 const defaultPort = 17860
 
 // UI chạy trên web (GitHub Pages); binary chỉ là engine chạy local.

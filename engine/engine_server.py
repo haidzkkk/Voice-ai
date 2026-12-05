@@ -103,6 +103,9 @@ VOXCPM_ASR_RETRY = max(0, int(os.environ.get("GIONGAI_VOXCPM_ASR_RETRY") or 2))
 # mẫu. Cần ASR để biết chữ của đoạn cuối đó. GIONGAI_VOXCPM_CHAIN=0 để tắt.
 VOXCPM_CHAIN = (os.environ.get("GIONGAI_VOXCPM_CHAIN") or "1") != "0"
 VOXCPM_CHAIN_SEC = max(1.5, float(os.environ.get("GIONGAI_VOXCPM_CHAIN_SEC") or 6.0))
+# Cụm đầu bài không có gì để nối → nối từ đoạn cuối giọng mẫu, lời lấy bằng ASR (khi giọng
+# chưa có lời mẫu tin cậy). GIONGAI_VOXCPM_HEADPROMPT=0 để tắt.
+VOXCPM_HEADPROMPT = (os.environ.get("GIONGAI_VOXCPM_HEADPROMPT") or "1") != "0"
 # Khoảng NGHỈ (giây) chèn giữa hai ĐOẠN VĂN (ranh giới "para", tức người dùng
 # tách bằng dòng trống) khi VoxCPM nối các đoạn — để nghỉ như hết đoạn thay vì
 # đọc dính liền. Trong cùng một đoạn vẫn nối liền mạch (crossfade). Chỉnh qua
@@ -1659,6 +1662,28 @@ def chain_tail(wav, sr, text, hyp, max_sec=None, min_sec=1.5):
     return cut, " ".join(words[k:])
 
 
+VOICE_ASR = {}   # (file giọng mẫu, mtime) → chữ PhoWhisper nghe được trên mẫu đã dọn
+
+
+def voice_prompt(ref_raw, ref, tmp_files):
+    """Prompt cho cụm đầu bài (và cụm sau một cụm lỗi): đoạn cuối giọng mẫu + lời PhoWhisper
+    nghe được, để cụm đầu cũng "đọc tiếp" thay vì vào lạnh (bench 6.4: lỗi chữ đầu còn lại
+    đều ở cụm đầu bài). Mẫu nghe không ra tiếng Việt rõ ràng → None (giữ reference thuần)."""
+    import soundfile as sf
+    wav, sr = sf.read(ref, dtype="float32", always_2d=False)
+    if getattr(wav, "ndim", 1) > 1:
+        wav = wav.mean(axis=1)
+    key = (ref_raw, os.path.getmtime(ref_raw))
+    if key not in VOICE_ASR:
+        with MODEL_LOCK:
+            VOICE_ASR[key] = asr_words(wav, sr, int(len(wav) / sr * 6) + 8)
+    hyp = VOICE_ASR[key]
+    words = [h[0] for h in hyp]
+    if len(words) < 4 or sum(bool(_VI_SYL.match(w)) for w in words) < 0.8 * len(words):
+        return None
+    return chain_prompt(wav, sr, " ".join(words), hyp, tmp_files)
+
+
 def chain_prompt(wav, sr, text, hyp, tmp_files):
     """Ghi đoạn cuối cụm (chain_tail) ra file tạm làm prompt: (đường dẫn, lời thoại, giây) hoặc None."""
     picked = chain_tail(wav, sr, text, hyp)
@@ -1704,6 +1729,17 @@ def synthesize(req, job):
                                       tail=VOXCPM_PROMPT_TAIL if use_refprompt else 0.0)
             if use_refprompt:
                 prompt_wav, prompt_text = ref, prompt_join(normalize_vi(ref_text))
+            elif (mode == "reference" and VOXCPM_CHAIN and VOXCPM_HEADPROMPT and ASR["pipe"] is not None
+                  and req.get("chain", True) and req.get("asr_check", True)):
+                try:
+                    head = voice_prompt(ref_raw, ref, tmp_files)
+                except Exception as e:
+                    head = None
+                    log("không nghe được lời giọng mẫu, cụm đầu dùng reference thuần:", e)
+                if head:
+                    prompt_wav, prompt_text = head[:2]
+                    job["head_prompt"] = {"sec": head[2], "text": head[1].strip()}
+                    log(f"cụm đầu: nối tiếp từ {head[2]} s cuối giọng mẫu: «{head[1].strip()}»")
             global_desc = (req.get("desc") or "").strip()
             if mode == "reference":
                 # Cảm xúc = MÔ TẢ bằng lời: {mô tả} trong text cắt theo từng đoạn,
@@ -1737,7 +1773,7 @@ def synthesize(req, job):
                 wav = gen()
             sr = MODEL.sample_rate
             # Cụm nối tiếp đọc tiếp ngay sau quãng lặng của prompt → vào tiếng sớm là bình thường.
-            if ARGS.model != "vieneu" and VOXCPM_ONSET_RETRY and not cp:
+            if ARGS.model != "vieneu" and VOXCPM_ONSET_RETRY and not cp and not prompt_wav:
                 # Vào tiếng ngay khung đầu → hay méo chữ đầu cụm: sinh lại, giữ bản lặng đầu dài nhất.
                 best, best_lead = wav, lead_silence(wav, sr)
                 for _ in range(VOXCPM_ONSET_RETRY):
