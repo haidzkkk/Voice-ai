@@ -574,5 +574,7 @@ Chế độ đơn ra **y hệt** v1.8.9 với cùng seed: sinh là tất định
 - **Chữ đầu (số), medium chấm: đơn 54/60, nối 53/60.** "ba" tăng 4→5/6, "chín" 4→6/6, nhưng **"năm" giảm 4→1/6** (medium nghe "nam").
   - Ở 3/5 lần "năm" bị chấm sai, small lại nghe là "năm". "năm"/"nam" chỉ khác độ dài nguyên âm, cần nghe tai.
 - Giữa câu: nối 60/60, đơn 58/60.
-- Chưa deploy 1.8.10; chờ nghe tai "năm".
+- **Người dùng nghe tai: cả `_noi/01`, `_noi/04`, `num_head_năm/02` đều đọc đúng "năm"** → "năm"→"nam" là lỗi của PhoWhisper-medium (như "lễ"). Bỏ lỗi đó thì chữ đầu: nối ≥ 58/60, đơn ≥ 54/60.
+- Kết luận: chế độ nối (1.8.10) tốt hơn ở cả tông ranh giới đoạn lẫn chữ đầu → deploy, web yêu cầu engine 1.8.10.
+- Bộ đo: PhoWhisper-medium hay nhầm thanh/độ dài nguyên âm ("lễ/lẽ", "năm/nam", "còn/con", "khổng/không"), nên các lỗi này cần nghe tai trước khi kết luận.
 
