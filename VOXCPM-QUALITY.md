@@ -1,0 +1,401 @@
+# VoxCPM2 + giọng cá nhân — Phân tích lỗi đọc & kế hoạch nâng chất lượng
+
+Tài liệu dev. Mục tiêu: giọng clone đọc **đúng chữ tuyệt đối**, **đều sắc thái**, **đều tốc độ**
+xuyên suốt cả bài. Hiện tại ~70–80% lần gen là sạch; 20–30% còn lỗi.
+
+Phạm vi: chỉ đường đi `engine=voxcpm` + `custom=true` (giọng cá nhân). Giọng mẫu (file gốc) nghe
+bình thường → lỗi nằm ở **phần model sinh ra**, không phải ở mẫu.
+
+---
+
+## 1. Ca kiểm thử chuẩn
+
+```
+Năm 1915, ông hoàn thành thuyết tương đối rộng, giải thích trọng lực là sự uốn cong của không gian và thời gian. Năm 1919, đoàn quan sát nhật thực của Arthur Eddington xác nhận ánh sáng bị bẻ cong khi đi gần Mặt Trời, và Einstein trở thành ngôi sao toàn cầu gần như chỉ sau một đêm.
+Thú vị là giải Nobel Vật lý năm 1921 trao cho ông không phải vì thuyết tương đối, mà vì công trình về hiệu ứng quang điện. Ngày nay, GPS trên điện thoại của bạn vẫn phải tính đến thuyết tương đối, nếu không vị trí sẽ lệch dần mỗi ngày.
+```
+
+### Pipeline hiện tại làm gì với câu này (đã chạy thật qua `engine_server.py`)
+
+`synthesize()` → `space_after_punct()` → `desc_spans()` → `coarse_groups(limit=700)` → `normalize_vi()`:
+
+| Cụm | Loại | Độ dài | Văn bản đưa vào model |
+|---|---|---|---|
+| 1 | para | 282 ký tự / 69 âm tiết | `năm một nghìn chín trăm mười lăm, ông hoàn thành … của arthur eddington xác nhận … và einstein trở thành … sau một đêm.` |
+| 2 | para | 235 ký tự / 57 âm tiết | `thú vị là giải nobel vật lý năm một nghìn chín trăm hai mươi mốt … ngày nay, gps trên điện thoại … mỗi ngày.` |
+
+Hệ quả quan trọng:
+
+- **Cả bài = 2 lần `generate()` độc lập**, mỗi lần ~18–22 giây audio. 4 câu nhưng model chỉ
+  "thấy" 2 cụm; ranh giới **câu** nằm *bên trong* một lần sinh, ranh giới **đoạn** nằm *giữa* hai
+  lần sinh.
+- Mỗi lần sinh nhận **cùng một prompt** (giọng mẫu), **không biết** đoạn trước đã đọc thế nào.
+- Nhiễu khởi tạo của bộ khuếch tán là ngẫu nhiên, không seed
+  (`voxcpm/modules/locdit/unified_cfm.py`: `z = torch.randn(...)`) → hai lần sinh = hai "lần
+  diễn" khác nhau.
+- `normalize_vi()` hạ toàn bộ về chữ thường: `GPS → gps`, `Arthur Eddington → arthur eddington`,
+  `Einstein → einstein`, `Nobel → nobel`. Không có bước Việt hoá tên riêng/viết tắt.
+- Tokenizer VoxCPM2 tách chữ có dấu tiếng Việt thành **từng byte** (ví dụ `những` →
+  `nh,�,�,�,ng`) → chuỗi token dài, model dễ "trượt" hơn với tiếng Việt so với tiếng Anh/Trung.
+
+### Cơ chế bám giọng (nhắc lại, xem `voxcpm2.py::_generate_with_prompt_cache`)
+
+Khi giọng cá nhân có `ref_text_verified=true`, app chạy reference **+ prompt** (`engine_server.py`
+`use_refprompt`): model nhận `[ref_audio] + tokens(prompt_text + target_text) + [audio prompt]`
+và **đọc tiếp** từ cuối audio prompt. `prompt_text + target_text` được nối **thẳng**, không có
+ký tự ngăn cách.
+
+---
+
+## 2. Ba loại lỗi — triệu chứng, vị trí, nguyên nhân
+
+Ký hiệu: ✅ = đã xác nhận bằng code/dữ liệu; 🔶 = giả thuyết, cần đo (Phase 0).
+
+### Lỗi 1 — Sắc thái câu sau khác câu trước
+
+| Vị trí | Nguyên nhân |
+|---|---|
+| Giữa 2 **đoạn** (cụm 1 → cụm 2) | ✅ Hai lần `generate()` độc lập, nhiễu ngẫu nhiên, không có ngữ cảnh audio đoạn trước → mỗi đoạn tự "chọn" một cách diễn. |
+| Giữa 2 **câu** trong cùng đoạn | 🔶 Một lần sinh dài ~20 s: càng xa prompt, giọng càng trôi khỏi giọng mẫu. Model cũng tự "diễn" theo nghĩa câu (ví dụ "ngôi sao toàn cầu" → hào hứng hơn). |
+| Cả hai | 🔶 Giọng mẫu không trung tính (nhạc nền, giọng "MC YouTube", cảm xúc mạnh) → model có nhiều "chế độ" để chọn. Ví dụ giọng `Huy 12`: cắt ở đúng 12.00 s giữa âm thanh, chỉ ~5.5 s là tiếng. |
+| Cả hai | 🔶 Ô "Mô tả cách đọc" / marker `{…}` (nếu dùng) gắn `(mô tả)` vào đầu mỗi cụm → mỗi cụm diễn giải mô tả một kiểu. |
+
+### Lỗi 2 — Tốc độ câu sau nhanh/chậm hơn câu trước
+
+| Vị trí | Nguyên nhân |
+|---|---|
+| Giữa 2 đoạn | ✅ Cùng lý do lỗi 1: VoxCPM **không có tham số tốc độ/độ dài**, độ dài do model tự quyết qua stop token. Mỗi lần sinh ra một nhịp khác. |
+| Giữa 2 câu | 🔶 Trôi nhịp trong một lần sinh dài. Câu có nhiều số đọc thành chữ ("một nghìn chín trăm mười lăm") hoặc tên lạ → model thường đọc gấp hơn. |
+| Toàn bài | ✅ Pipeline **không đo và không chỉnh** tốc độ từng đoạn. `librosa.time_stretch` chỉ áp *đồng đều* cho cả bài khi người dùng chỉnh thanh tốc độ. |
+
+### Lỗi 3 — Đọc thừa một đoạn "tiếng lạ" (líu lưỡi) giữa 2 câu / 2 đoạn
+
+| Vị trí | Nguyên nhân |
+|---|---|
+| **Đầu** mỗi cụm (= đầu đoạn) | ✅ Lời thoại mẫu không khớp audio mẫu: kịch bản 43–47 từ nhưng ghi âm/file bị cắt còn 12 s mà vẫn `verified=true`. Model "đọc nốt" phần lời mẫu còn thiếu. |
+| **Đầu** mỗi cụm | ✅ `prompt_text + target_text` nối không có dấu cách: `…hấp dẫn`+`xin chào` → token `nx` dính. Xảy ra khi lời mẫu không kết thúc bằng dấu câu (như `Huy 12`). |
+| **Đầu** mỗi cụm | 🔶 Đuôi prompt bị cắt sát (40 ms sau âm cuối, `prep_voxcpm_ref(pad=False)`) → chữ đầu tiên dính vào âm cuối của mẫu. |
+| **Cuối** mỗi cụm (trước khoảng nghỉ đoạn) | 🔶 Stop token đến muộn: model lấp thời gian thừa bằng âm lí nhí/lảm nhảm. `trim_trailing_silence()` chỉ cắt phần **nhỏ tiếng** (< 8% đỉnh), không cắt được tiếng lảm nhảm to. Giới hạn `max_len = tokens×6+10` rất rộng, và `retry_badcase` chỉ bắt ca dài gấp 6 lần. |
+| Ở dấu `.` **giữa** cụm | 🔶 Model tự chèn khoảng nghỉ ở dấu chấm và đôi khi lấp khoảng nghỉ bằng âm vô nghĩa. Không có bước nào kiểm tra nội dung giữa các câu. |
+| Quanh **tên riêng / viết tắt** | 🔶 `arthur eddington`, `einstein`, `nobel`, `gps` sau khi hạ chữ thường không còn là tiếng Việt chuẩn, cũng không còn dấu hiệu "viết tắt" → model đọc thành chuỗi âm lai, nghe như "tiếng Thái". Trong câu mẫu: `Ngày nay, GPS…` nằm ngay sau ranh giới câu. |
+
+### Lỗi 4 — Khựng một quãng dài rồi câu sau đọc "dè" (bổ sung 2026-12-05)
+
+Mẫu: `~/Downloads/20261205_110254_Bốn._Khổng_Tử,_người_thầy_bị.mp3` (25.25 s, chưa có văn bản gốc).
+
+Đo năng lượng: các khoảng nghỉ trong bài là 0.1–0.6 s, riêng **11.48 → 13.02 s nghỉ 1.54 s**. So
+sánh hai bên quãng nghỉ (pyin + RMS + onset):
+
+| Đoạn | F0 trung vị | Biên độ cao độ (p10–p90) | Nhịp (onset/s tiếng) | Âm lượng |
+|---|---|---|---|---|
+| 0 – 11.5 s | 186 Hz | 8.9 st | 10.2 | −18.4 dB |
+| **13 – 17 s (ngay sau quãng nghỉ)** | **196 Hz (+0.9 st)** | **7.2 st (phẳng hơn)** | **9.4 (chậm hơn ~8%)** | −16.7 dB (to hơn) |
+| 17 – 25 s | 182 Hz | 8.0 st | 10.4 | −16.8 dB |
+
+→ Câu ngay sau quãng nghỉ **cao hơn, đều đều hơn, chậm hơn**, đúng với cảm giác "dè"; sau
+khoảng 4 s thì giọng trở lại bình thường. Đây là hiện tượng "khởi động nguội": sau một khoảng lặng
+dài, model mất ngữ cảnh nhịp trước đó.
+
+Nguyên nhân (cần văn bản gốc để chốt):
+
+| Nếu 11.5 s là… | Nguyên nhân |
+|---|---|
+| ranh giới **đoạn văn** (xuống dòng) | ✅ `join_voxcpm` chèn 0.5 s, **cộng** khoảng lặng đầu của cụm sau, vốn **không bao giờ bị cắt** (chỉ cắt đuôi, `trim_trailing_silence`) → quãng nghỉ đoạn dài bất thường và không đều. Cụm sau là một lần sinh mới, không có ngữ cảnh → đọc "dè" (giống lỗi 1). |
+| giữa **một đoạn** | 🔶 Model tự sinh khoảng lặng dài ở dấu câu. `cap_internal_silence` **chỉ áp cho cụm không có dấu câu**, nên quãng lặng này lọt qua. Sau quãng lặng, model mất đà → "khởi động nguội". |
+
+Ghi chú: ở đầu file có 2 mẩu âm rất ngắn (0.10–0.24 s và 0.60–0.64 s) **trước** chữ đầu tiên
+(1.34 s) → nghi là âm lạ đầu cụm (lỗi 3), trùng đúng chữ "Bốn" ở lỗi 5.
+
+#### Chốt với văn bản gốc (2026-12-05)
+
+Văn bản: dòng tiêu đề `4, Khổng Tử, người thầy bị từ chối khắp thiên hạ` (không có dấu kết câu),
+một dòng trống, rồi một đoạn 4 câu. (Tên file là `Bốn._Khổng_Tử,…`, tức bản đã gen dùng `Bốn.`;
+cả hai đều chuẩn hoá thành `bốn` + dấu, không khác về bản chất.)
+
+Pipeline cắt thành **2 lần sinh**:
+
+| Cụm | Âm tiết | Nội dung | Vị trí ước tính trong audio |
+|---|---|---|---|
+| 1 (tiêu đề) | 11 | `bốn, khổng tử, người thầy bị từ chối khắp thiên hạ` | 0.1 → 2.7 s |
+| — | | nghỉ đoạn | 2.7 → 3.3 s (0.58 s) |
+| 2 câu 1 | 13 | `quay ngược xa hơn, … trước công nguyên.` | 3.3 → ~7 s |
+| 2 câu 2 | 19 | `khổng tử, tên thật khổng khâu, sinh năm năm trăm năm mươi mốt trước công nguyên ở nước lỗ.` | ~7 → 11.5 s |
+| — | | **quãng lặng 1.54 s** | 11.48 → 13.02 s |
+| 2 câu 3 | 18 | `cha mất sớm, nhà nghèo, … chăn nuôi gia súc.` | 13.0 → 17.1 s ("dè") |
+| — | | nghỉ câu 0.52 s | |
+| 2 câu 4 | 31 | `giữa thời xuân thu … phải làm gương.` | 17.7 → 25.2 s |
+
+(Vị trí ước tính bằng cách chia âm tiết theo thời lượng tiếng; tổng 92 âm tiết / 25.2 s. Mốc
+11.5 s rơi đúng ranh giới câu 2 → câu 3 với sai số ±2 âm tiết; cần ASR ở Phase 0 để chốt tuyệt đối.)
+
+Kết luận:
+- ✅ Quãng 1.54 s nằm **giữa một cụm**, ở dấu chấm sau `ở nước lỗ.` → **model tự sinh** quãng lặng.
+  `cap_internal_silence` bỏ qua vì cụm có dấu câu. Các dấu chấm khác trong cùng cụm chỉ nghỉ
+  ~0.5 s → độ dài nghỉ do model quyết, rất thất thường.
+- ✅ Không phải do bắt chước giọng mẫu: mọi giọng mẫu đã lưu có quãng lặng dài nhất chỉ 0.48–0.76 s.
+- 🔶 Câu 2 là câu **dày số nhất** (`sinh năm năm trăm năm mươi mốt`: chữ "năm" lặp 3 lần, hai
+  nghĩa "năm" khác nhau). Model hay "ngập ngừng" sau chuỗi lặp âm kiểu này → quãng lặng dài, rồi
+  câu sau khởi động nguội (cao hơn ~0.9 st, biên độ phẳng 8.9 → 7.2 st).
+- ✅ Tiêu đề (11 âm tiết, không có dấu kết) là **một lần sinh riêng** và là cụm đầu tiên → chữ `bốn`
+  là chữ đầu tiên sau prompt. Mẩu âm đầu tiên (0.10–0.24 s, chỉ 0.14 s, nhỏ hơn các âm tiết sau) rất
+  có thể chính là `bốn` bị **nuốt / đọc hụt**; ngay sau đó là lặng 0.36 s ở dấu phẩy.
+- 🔶 Tiêu đề thiếu dấu kết câu → model không có tín hiệu hạ giọng kết thúc. Tiêu đề và đoạn thân
+  sinh riêng nên sắc thái hai phần cũng có thể khác nhau (lỗi 1).
+
+### Lỗi 5 — Đọc sai số, nhất là số ở đầu câu (bổ sung 2026-12-05)
+
+Đã chạy `normalize_vi()` thật trên máy:
+
+| Đầu vào | Văn bản đưa vào model | Đánh giá |
+|---|---|---|
+| `Bốn. Khổng Tử, người thầy bị` | `bốn. khổng tử, người thầy bị` | đúng |
+| `4. Khổng Tử, người thầy bị` | `bốn. khổng tử, người thầy bị` | đúng, **giống hệt** dòng trên |
+| `Năm 1915, ông` | `năm một nghìn chín trăm mười lăm, ông` | đúng |
+| `50% dân số` | `năm mươi% dân số` | ❌ không đọc "phần trăm" |
+| `Ngày 5/12/2026 lúc 11:02` | `ngày năm/mười hai/hai nghìn hai mươi sáu lúc mười một: hai` | ❌ còn `/`, `:`, sai nghĩa |
+| `IV. Khổng Tử` | `iv. khổng tử` | ❌ số La Mã thành chữ vô nghĩa |
+
+Hai nguyên nhân **độc lập**:
+
+**5a. Lỗi số ở đầu câu không phải do chuẩn hoá.** ✅ Viết `4.` hay `Bốn.` thì model đều nhận cùng
+một chuỗi `bốn.`, đúng như bạn quan sát (viết chữ vẫn lỗi). Lỗi nằm ở **vị trí**:
+- Số ở **đầu cụm** = chữ **đầu tiên sau prompt** → chịu cả ba lỗi đầu cụm (lời mẫu không khớp, dính
+  token `…tối.bốn`, đuôi prompt cắt sát). Mẫu `Bốn. Khổng Tử…` đúng là chữ đầu bài.
+- `Bốn.` là **câu 1 âm tiết** đứng riêng: rất ít âm thanh, rồi một dấu chấm → model dễ nuốt, kéo
+  dài, hoặc chèn âm lạ quanh nó. 🔶
+- Thanh điệu số (bốn/năm/sáu/bảy/tám/chín) ít ngữ cảnh khi đứng đầu → dễ sai thanh. 🔶
+
+**5c. Vì sao riêng chữ "bốn" hay lỗi (2026-12-05).** Giọng `Dương` (`836ecd97cf024c1f`) đang chạy
+**reference thuần**: `ref_text` rỗng nên **không** có prompt ghép → các lỗi ghép prompt (dính token,
+lời mẫu lệch) **không** áp dụng ở đây. Nguyên nhân phải nằm ở chính chữ "bốn". Soi tokenizer
+VoxCPM2 trên máy:
+
+| Chữ | Token | Ghi chú |
+|---|---|---|
+| hai / ba / chín | `▁h ai` / `▁ba` / `▁ch ín` | token chữ bình thường |
+| năm / sáu / bảy / tám | `▁n ă m` / `▁s á u` / `▁b ả y` / `▁t á m` | mỗi nguyên âm có dấu là 1 token |
+| **bốn** | `▁b` `<0xE1>` `<0xBB>` `<0x91>` `n` | **"ố" không có trong từ điển** → tách thành **3 byte thô** |
+| bồn (khác "bốn" 1 dấu) | `▁b` `<0xE1>` `<0xBB>` `<0x93>` `n` | chỉ khác **byte cuối** (0x91 vs 0x93) |
+| một / mười | cũng tách byte (`ộ`, `ờ`) | nhưng là chữ cực phổ biến |
+
+Các nguyên âm thuộc khối Unicode "Latin Extended Additional" (ố ồ ổ ỗ ộ ớ ờ ở ỡ ợ ấ ầ ẩ ẫ ậ ế ề ể ễ ệ
+ứ ừ ử ữ ự…) đều thành 3 byte dùng chung tiền tố `E1 BA/BB`. Dấu thanh và nguyên âm bị **dồn vào
+đúng một byte cuối**, nên model dễ đọc nhầm thanh (bốn → bồn/bổn/bộn) hoặc đọc hụt. Chữ "bốn" hội
+đủ 3 yếu tố bất lợi:
+
+1. Nguyên âm "ố" bị tách byte (giả thuyết mạnh nhất, cần đo).
+2. Phụ âm đầu /b/ là âm tắc: sau khoảng lặng, phần đóng miệng gần như im → dễ bị nuốt khi đứng
+   **đầu cụm**. "năm/sáu/hai" mở đầu bằng âm kéo dài (n, s, h) nên ít bị.
+3. Trong bài của bạn, "bốn" hay rơi đúng **đầu cụm** (tiêu đề `4, …`, `Chương 4`). Audio Khổng Tử:
+   âm đầu tiên chỉ dài **0.14 s**, nhỏ hơn các âm tiết sau → "bốn" bị đọc hụt.
+
+Bench Phase 0 có bộ ca `num_head_*` / `num_mid_*`: 10 số × (đầu cụm, giữa câu) × 3 seed, để tách
+yếu tố 1 (lỗi cả ở giữa câu) khỏi yếu tố 2 và 3 (chỉ lỗi ở đầu cụm). Hướng sửa sẽ chọn theo kết
+quả: Việt hoá đặc biệt ("bốn" → dạng tách dấu NFD, hoặc "tư" trong ngữ cảnh hợp lệ như "thứ tư",
+"hai mươi tư"), từ mồi đầu cụm, hoặc kiểm tra ASR rồi sinh lại.
+
+**5b. ⚠️ ĐÍNH CHÍNH (2026-12-05):** app đang dùng thật chạy từ `~/GiongAI` (venv có `sea_g2p
+0.10.0`, cài 2026-11-25). Bản thiếu `sea_g2p` là **bản cài cũ** ở `~/Library/Application
+Support/GiongAI`, không phải bản đang chạy. Với sea_g2p, `%`, ngày, số La Mã đều đúng. Còn 2 điểm
+nhỏ: `11:02 → mười một, không hai` (nên là "mười một giờ hai phút"), và `Năm 2001,` cuối chuỗi
+mất dấu phẩy. Kết luận cũ dưới đây vẫn đúng cho **máy khác** cài trước 2026-11-12:
+
+**5b (cũ). Bộ chuẩn hoá `sea-g2p` KHÔNG được cài trên máy này.** ✅ `venv-voxcpm` thiếu `sea_g2p`;
+`engine.log` ghi `thiếu sea_g2p, chỉ đọc số bằng bộ nội bộ`. Nguyên nhân:
+- `sea-g2p` được thêm vào lệnh cài ngày 2026-11-12 (commit `8edc91b`), nhưng venv trên máy cài từ
+  trước đó (marker `installed-voxcpm.json`, ~2026-10-30).
+- `engineVersion` vẫn là `"2"` → app không biết bản cài cũ thiếu gói, không yêu cầu cài lại.
+- → **Mọi máy cài VoxCPM2 trước 2026-11-12 đều thiếu sea-g2p**, chỉ còn bộ đọc số nội bộ: không
+  xử lý %, ngày tháng, giờ, phân số, số La Mã, đơn vị.
+
+### Điểm chung của cả 5 lỗi
+
+1. **Không có vòng kiểm tra.** Pipeline sinh một lần rồi ghép, không nghe lại xem đúng chữ chưa,
+   nhịp có lệch không, có âm lạ không.
+2. **Đơn vị sinh quá to** (cả đoạn văn) → không cô lập được lỗi để sinh lại phần hỏng, và nhịp/sắc
+   thái trôi trong một lần sinh dài.
+3. **Không có liên kết giữa các lần sinh** → mỗi đoạn là một "lần diễn" mới.
+4. **Đầu vào chưa sạch:** lời mẫu không khớp audio, tên/viết tắt chưa Việt hoá.
+
+---
+
+## 3. Giải pháp tổng thể
+
+Ý tưởng: chuyển từ **"sinh một lần, ghép, hy vọng"** sang **"sinh từng câu → đo → chấp nhận
+hoặc sinh lại → chuẩn hoá → ghép"**, có ngữ cảnh nối giữa các câu.
+
+```
+văn bản
+  └─ chuẩn hoá + Việt hoá tên/viết tắt (lexicon)                    [Phase 1]
+      └─ cắt theo CÂU (≤ ~200 ký tự)                                [Phase 2]
+          └─ với mỗi câu i:
+               prompt = (câu i-1 đã được chấp nhận) hoặc giọng mẫu    [Phase 2]
+               lặp tối đa N lần (seed khác nhau):
+                  sinh → ASR + đo nhịp/cao độ/âm lượng → chấm điểm  [Phase 3]
+               chọn ứng viên tốt nhất
+               cắt đầu/đuôi theo timestamp từ, chuẩn âm lượng, chỉnh nhịp nhẹ  [Phase 4]
+          └─ ghép: nghỉ câu / nghỉ đoạn cố định
+```
+
+### Phase 0 — Bộ đo và baseline (làm trước tiên, bắt buộc)
+
+Không đo được thì không biết sửa có hiệu quả không.
+
+- Script `engine/bench_voxcpm.py`, chạy độc lập, không cần UI:
+  - Input: id giọng cá nhân, file văn bản (dùng ca chuẩn ở mục 1 + 2–3 ca khác: hội thoại, nhiều
+    số, nhiều tên riêng), số lần chạy `--runs 10`, các cờ cấu hình (env `GIONGAI_VOXCPM_*`).
+  - Gọi thẳng `synthesize()`, lưu wav từng lần.
+  - Chấm từng **câu** (cắt theo timestamp ASR):
+    - **CER/WER** so với văn bản đã chuẩn hoá (bắt lỗi 3: chữ thừa/thiếu/sai).
+    - **Từ thừa ở ranh giới câu/đoạn**: ASR trả chữ không có trong văn bản (đếm riêng).
+    - **Tốc độ**: âm tiết / giây tiếng (bỏ khoảng lặng) (lỗi 2).
+    - **Cao độ trung vị (F0)** bằng `librosa.pyin`, **độ biến thiên F0**, **RMS dB** (đại diện lỗi
+      1; sắc thái khó đo trọn vẹn, nhưng lệch cao độ/âm lượng/độ "hăng" là phần lớn cảm nhận).
+  - Báo cáo: % lần chạy sạch hoàn toàn; trung bình/độ lệch giữa các câu; câu nào hay lỗi.
+- ASR: **PhoWhisper** (`vinai/PhoWhisper-small` hoặc `-medium`, qua `transformers`, chạy được trên
+  MPS/CUDA), có timestamp theo từ. Cài vào `venv-voxcpm` (chỉ phục vụ dev ở phase này).
+- Ngưỡng "sạch" ban đầu (tinh chỉnh sau khi có baseline):
+  - CER câu ≤ 2% và 0 từ thừa ở ranh giới.
+  - Tốc độ mỗi câu trong khoảng ±10% trung vị cả bài.
+  - F0 trung vị mỗi câu trong khoảng ±1.5 semitone trung vị cả bài.
+- **Đầu ra Phase 0:** con số baseline cho từng loại lỗi, đối chiếu với cảm nhận 20–30%. Ghi vào
+  mục 6 của file này.
+
+### Phase 1 — Làm sạch đầu vào (sửa chắc chắn, rủi ro thấp)
+
+1. **Enrollment khớp tuyệt đối** (`web/index.html`)
+   - Rút 3 `PV_SCRIPTS` xuống ~25–30 từ (8–10 s), kết thúc bằng dấu chấm, giọng kể trung tính.
+   - Chế độ kịch bản: giới hạn ghi 15 s; chạm giới hạn → **không** gửi `ref_text`, báo "đọc chưa
+     hết, hãy ghi lại".
+   - File tải lên > giới hạn: xoá ô lời thoại, bắt nhập lại cho đúng đoạn đã cắt.
+   - (Tuỳ chọn, sau Phase 0 khi đã có ASR) Lúc lưu giọng: ASR đoạn mẫu, so với `ref_text`; lệch
+     > 5% → không đánh dấu `verified`.
+2. **Ghép prompt sạch** (`engine_server.py`, chỗ `use_refprompt`)
+   - `prompt_text` luôn kết thúc bằng dấu câu và một dấu cách (`"… hấp dẫn. "`).
+   - Giữ ~0.2 s lặng tự nhiên ở cuối audio prompt (không cắt còn 40 ms, cũng không đệm 0.5 s).
+3. **Lexicon tên riêng / viết tắt** (`normalize_vi`)
+   - Bảng thay thế **trước** khi hạ chữ thường: `GPS → gi pi ét`, `Einstein → anh xtanh`,
+     `Eddington → ét đinh tơn`, `Arthur → a thơ`, `Nobel → nô ben`, …
+   - Từ viết hoa toàn bộ 2–5 chữ cái mà không có trong bảng → đánh vần theo bảng chữ cái tiếng Việt.
+   - Lưu thành file JSON người dùng sửa được (`voices/lexicon.json`); UI thêm sau.
+4. **Giọng mẫu:** khuyến nghị trong UI rằng mẫu tốt là đọc kể trung tính, không nhạc nền, 8–10 s,
+   kết thúc trọn câu. Đánh dấu cảnh báo cho các giọng đã lưu bị cắt giữa âm (như `Huy 12`).
+5. **Đảm bảo sea-g2p có mặt** (lỗi 5b)
+   - Lúc khởi động engine VoxCPM: thử `import sea_g2p`; thiếu → báo trạng thái "thiếu bộ đọc số" và
+     tự `uv pip install sea-g2p` (gói nhỏ), hoặc nâng `engineVersion` để UI yêu cầu "Cài lại".
+   - Kiểm tra lại toàn bộ đầu ra của sea-g2p với bộ ca số (mục 5c) trước khi tin dùng.
+6. **Bộ ca kiểm thử chuẩn hoá số** (test Python, không cần GPU): số đầu câu, năm, %, ngày `d/m/y`,
+   giờ `hh:mm`, số thập phân `3,14`, hàng nghìn `1.000`, số La Mã ở tiêu đề (`IV.`), số thứ tự
+   (`thứ 2`), khoảng (`3–5`), đơn vị (`km`, `kg`, `°C`). Bổ sung luật còn thiếu vào bộ nội bộ để
+   **không phụ thuộc hoàn toàn** vào sea-g2p.
+7. **Dòng tiêu đề:** dòng ngắn không có dấu kết (như `4, Khổng Tử, người thầy…`) → tự thêm dấu
+   chấm khi đưa vào model, để có ngữ điệu kết câu rõ ràng.
+8. **Chữ đầu tiên của bài là số** (`4,` / `Bốn,`): ngoài các sửa ở chỗ ghép prompt, cân nhắc đệm
+   một "từ mồi" vô hại ở đầu cụm đầu tiên rồi cắt bỏ theo timestamp ASR (Phase 4). Chỉ thử nếu
+   Phase 0 cho thấy chữ đầu bài vẫn hụt sau khi đã sửa Phase 1.2.
+9. **Số ở đầu câu / cụm** (lỗi 5a): câu ≤ 2 âm tiết kiểu tiêu đề (`Bốn.`, `IV.`, `Chương 3.`)
+   → gộp vào câu sau nhưng giữ một quãng nghỉ ngắn cố định (sinh như một câu, chèn nghỉ ở hậu xử
+   lý), thay vì để model tự sinh một câu một chữ.
+
+Kỳ vọng: giảm mạnh lỗi 3 ở **đầu đoạn** và quanh tên riêng. Lỗi 1, 2 gần như không đổi.
+
+### Phase 2 — Sinh theo câu, có ngữ cảnh nối
+
+1. **Cắt theo câu** (thay `coarse_groups(700)` cho VoxCPM): mỗi cụm 1 câu; câu > ~200 ký tự thì cắt
+   ở dấu phẩy gần giữa nhất; câu quá ngắn (< ~25 ký tự) thì gộp với câu sau.
+2. **Ngữ cảnh nối** (thử A/B bằng Phase 0, giữ cả hai qua cờ `GIONGAI_VOXCPM_CHAIN`):
+   - **A — Neo cố định:** mọi câu dùng cùng prompt là giọng mẫu (như hiện nay, nhưng theo câu).
+   - **B — Chuỗi:** câu i dùng chế độ `ref_continuation`: `reference` = giọng mẫu (giữ chất giọng),
+     `prompt` = audio + chữ của **câu i-1 đã được chấp nhận** (giữ nhịp và sắc thái liền mạch).
+     Chỉ lấy 1 câu trước (không cộng dồn), để lỗi không lan xa và prompt không phình. Câu đầu tiên
+     dùng giọng mẫu + lời mẫu.
+   - B gần với cách gói voxcpm tự gợi ý (`merge_prompt_cache` ghi "to stabilize voice"), nhưng có
+     rủi ro **lan lỗi**: câu trước hỏng thì câu sau hỏng theo. Vì vậy B **chỉ an toàn khi có Phase 3
+     làm cổng kiểm tra**.
+3. **Seed theo job:** `torch.manual_seed(base_seed + i*1000 + attempt)` → tái lập được kết quả để
+   debug, và "sinh lại" thực sự là một lần thử khác.
+4. **Nghỉ cố định:** câu → 0.25 s, đoạn → 0.5 s (hiện nay trong đoạn là crossfade liền; khi sinh
+   theo câu cần khoảng nghỉ thật, cắt lặng thừa của model rồi chèn khoảng nghỉ chuẩn).
+5. Cache prompt: `build_prompt_cache` cho giọng mẫu chỉ làm 1 lần mỗi job (gọi thẳng
+   `tts_model.build_prompt_cache` / `_generate_with_prompt_cache` thay vì `generate()`), vì sinh
+   theo câu sẽ gọi model nhiều lần hơn.
+
+Kỳ vọng: lỗi 1, 2 giữa các đoạn giảm (B), lỗi trôi trong câu dài giảm, và mọi lỗi được cô lập
+trong 1 câu, sinh lại được.
+
+### Phase 3 — Kiểm định từng câu & sinh lại
+
+- Sau mỗi câu: ASR (PhoWhisper, timestamp theo từ) và đo tốc độ, F0, RMS.
+- Điểm = trọng số (CER, từ thừa, lệch tốc độ, lệch F0, lệch RMS) so với **đích**:
+  - Đích tốc độ/F0/RMS = đo từ giọng mẫu (câu đầu tiên) hoặc trung vị các câu đã chấp nhận.
+- Đạt ngưỡng → chấp nhận. Không đạt → sinh lại (seed mới), tối đa `N=3` (env
+  `GIONGAI_VOXCPM_RETRIES`). Hết lượt → lấy ứng viên điểm tốt nhất và ghi log cảnh báo câu đó.
+- Tiến độ UI: `job.total` = số câu; thêm `detail` "Câu 3/4 · thử lại 1".
+- Cài đặt: PhoWhisper (~250 MB bản small) tải lần đầu như model chính; thêm vào `doInstall` case
+  `voxcpm` (`transformers` đã có sẵn trong venv do voxcpm kéo theo; cần kiểm tra).
+- Có thể **tắt** bằng tuỳ chọn "Chế độ chính xác" trong UI (mặc định bật cho giọng cá nhân), vì tốn
+  thêm thời gian.
+
+Kỳ vọng: đây là bước biến "~80%" thành "gần tuyệt đối" cho lỗi 3. Với lỗi 1, 2 nó là lưới an toàn
+cho các câu lệch quá ngưỡng.
+
+### Phase 4 — Hậu xử lý đồng nhất
+
+1. **Cắt theo timestamp ASR:** bỏ mọi âm **trước từ đầu tiên − 60 ms** và **sau từ cuối cùng +
+   120 ms** → xoá triệt để tiếng lảm nhảm đầu/đuôi câu mà `trim_*_silence` (dựa năng lượng) bỏ sót.
+2. **Chuẩn âm lượng từng câu** về cùng RMS/LUFS (khác biệt âm lượng là một phần lớn của cảm giác
+   "sắc thái khác").
+3. **Chỉnh nhịp nhẹ:** câu lệch tốc độ so với đích trong khoảng 5–12% → `time_stretch` về đích
+   (giới hạn ±12% để không méo). Lệch > 12% thì do Phase 3 sinh lại.
+4. Ghép với khoảng nghỉ cố định (Phase 2.4) + fade 10–20 ms ở mép.
+5. **Cắt cả lặng ĐẦU mỗi cụm** (hiện chỉ cắt đuôi) và **giới hạn mọi quãng lặng nội bộ > 0.7 s**
+   (kể cả cụm có dấu câu) về quãng nghỉ chuẩn → hết khựng 1.5 s (lỗi 4). Quãng nghỉ đoạn/câu do
+   pipeline quyết định, không để model quyết.
+
+---
+
+## 4. Thứ tự triển khai & tiêu chí nghiệm thu
+
+| Bước | Nội dung | File chính | Nghiệm thu (đo bằng Phase 0, 10 lần × 3 ca) |
+|---|---|---|---|
+| 0 | Bench + baseline | `engine/bench_voxcpm.py` (mới) | Có số liệu baseline từng lỗi |
+| 1 | Enrollment, ghép prompt, lexicon | `web/index.html`, `engine_server.py` | Lỗi 3 ở đầu đoạn ≈ 0; không còn âm lạ quanh tên riêng |
+| 2 | Sinh theo câu + chuỗi ngữ cảnh + seed | `engine_server.py` | A/B chọn A hoặc B; độ lệch tốc độ/F0 giữa câu giảm ≥ 30% so với baseline |
+| 3 | ASR gate + sinh lại | `engine_server.py`, `engine.go` (cài PhoWhisper) | ≥ 98% câu đạt CER ≤ 2%, 0 từ thừa |
+| 4 | Cắt theo timestamp, chuẩn âm lượng, chỉnh nhịp | `engine_server.py` | 100% câu trong ±10% tốc độ, ±1.5 st F0 |
+| 5 | UI: "Chế độ chính xác", lexicon, cảnh báo giọng mẫu xấu | `web/index.html`, `main.go` | — |
+
+Mỗi bước: thêm test Python với `FakeCloneModel` (không cần GPU) cho phần cắt câu, lexicon, ghép
+prompt, cắt theo timestamp; số liệu chất lượng đo bằng bench trên máy thật (Mac MPS).
+
+## 5. Đánh đổi & rủi ro
+
+- **Thời gian gen tăng:** sinh theo câu ≈ thời gian cũ cộng overhead mỗi lần gọi; ASR thêm ~10–20%;
+  sinh lại chỉ áp cho câu hỏng. Ước tính tổng ×1.3–2. Cần đo ở Phase 0/3.
+- **Sinh theo câu có thể làm ngữ điệu xuyên câu kém tự nhiên hơn** so với sinh cả đoạn → phương án
+  B (chuỗi) và Phase 2.4 (nghỉ cố định) để bù. Nếu đo thấy kém hơn, có thể dùng cụm 2 câu.
+- **Chuỗi (B) lan lỗi** nếu không có Phase 3 → không bật B khi tắt "Chế độ chính xác".
+- **ASR sai trên tên riêng** → so khớp sau khi đã qua lexicon và chuẩn hoá cả hai phía (bỏ dấu
+  câu, chữ thường); cho phép sai khác nhỏ ở token tên riêng.
+- **F0/RMS chỉ là đại diện của "sắc thái"**, không bắt được hết. Kiểm tra cảm quan vẫn cần ở mỗi
+  bước.
+- Lexicon Việt hoá tên riêng là **quyết định nội dung** (đọc "anh xtanh" hay "ai xờ tai"), cần
+  người dùng duyệt.
+
+## 5b. Ghi chú môi trường đo (2026-12-05)
+
+- Bench: `engine/bench_voxcpm.py` (`gen` → `score`). Dữ liệu app thật ở `~/GiongAI` (engine, voices).
+- Mac M1 Pro 16 GB: gói voxcpm **ép float32 trên MPS** (`voxcpm/model/utils.py::pick_runtime_dtype`,
+  vì bf16/fp16 trên MPS gây glitch, có thể ghi đè bằng `VOXCPM_MPS_DTYPE` nhưng không khuyến
+  nghị) → tiến trình chiếm **~12 GB** → swap nặng. Chạy thử: **3.2 s audio mất 586 s**. App thật
+  trên máy này cũng chậm (11 s audio ≈ 3.4 phút). Máy NVIDIA chạy bf16 (đúng cấu hình đa số người
+  dùng Windows) nên nhanh và tiêu biểu hơn để đo.
+- ASR: `vinai/PhoWhisper-medium` (~3 GB, cache ở `~/GiongAI/engine/hf`).
+
+## 6. Nhật ký số liệu
+
+_(điền sau Phase 0 và sau mỗi bước)_
+
+| Ngày | Cấu hình | Ca | % lần sạch | CER TB | Từ thừa / bài | Lệch tốc độ (σ, %) | Lệch F0 (σ, st) | Thời gian gen |
+|---|---|---|---|---|---|---|---|---|
+| | baseline | Einstein | | | | | | |
