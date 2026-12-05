@@ -382,12 +382,12 @@ body{min-height:100vh}
 }
 html,body{overflow-x:hidden}
 /* ===== Tạo theo từng đoạn: cột trái mỗi dòng = 1 đoạn audio (số đoạn, nghe, thời lượng, tick ưng) ===== */
-.seg-editor{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px;align-items:start}
+.seg-editor{display:grid;grid-template-columns:170px minmax(0,1fr);gap:8px;align-items:start}
 .seg-editor.empty{grid-template-columns:0 minmax(0,1fr);gap:0}
 .seg-gutter{position:relative;align-self:stretch}
 .seg-item{position:absolute;left:0;right:0;height:27px;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);white-space:nowrap}
 .seg-item .seg-n{font-weight:650;color:var(--ink);min-width:30px}
-.seg-item .seg-t{font-variant-numeric:tabular-nums;min-width:48px}
+.seg-item .seg-t{font-variant-numeric:tabular-nums;min-width:44px}
 .seg-item .seg-play{border:0;background:var(--accent-soft);color:var(--accent);border-radius:7px;width:26px;height:22px;cursor:pointer;font-size:10px;padding:0;flex:none}
 .seg-item .seg-play:hover{background:var(--accent);color:#fff}
 .seg-item input{width:17px;height:17px;margin:0 0 0 auto;accent-color:#16a34a;cursor:pointer;flex:none}
@@ -399,13 +399,17 @@ html,body{overflow-x:hidden}
 #segMeasure{position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;white-space:pre-wrap;overflow-wrap:break-word;box-sizing:border-box}
 #segMeasure .segmk{display:inline-block;width:0;height:1em;vertical-align:top}
 #text[readonly]{opacity:.6;cursor:not-allowed}
-.seg-head{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px;align-items:end;margin:0 0 6px;font-size:12px;color:var(--muted)}
+.seg-head{display:grid;grid-template-columns:170px minmax(0,1fr);gap:8px;align-items:end;margin:0 0 6px;font-size:12px;color:var(--muted)}
 .seg-head .seg-head-n{font-weight:650;letter-spacing:.04em}
 .seg-head .seg-head-g{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .seg-head .seg-head-g b{color:var(--ink);font-size:13px}
-.seg-all{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 0 158px;font-size:13px;color:var(--muted)}
-.seg-all .seg-t{font-variant-numeric:tabular-nums}
-.seg-all .spacer{flex:1}
+.seg-all{margin:14px 0 0 178px;padding-top:12px;border-top:1px dashed var(--line)}
+.seg-all .name{font-size:13px;color:var(--muted);word-break:break-all}
+.seg-all .name b{color:var(--ink)}
+.seg-all .row{align-items:center}
+#segAllPlayer{width:100%;margin-top:8px}
+.seg-item .seg-dl{color:var(--muted);text-decoration:none;font-size:13px;width:18px;text-align:center;flex:none;border-radius:6px}
+.seg-item .seg-dl:hover{color:var(--accent);background:var(--accent-soft)}
 .hlist li.hgroup{display:block;padding:0}
 .hgroup summary{display:flex;align-items:center;gap:10px;padding:8px 4px;cursor:pointer;list-style:none}
 .hgroup summary::-webkit-details-marker{display:none}
@@ -413,7 +417,7 @@ html,body{overflow-x:hidden}
 .hgroup details[open] summary .caret{transform:rotate(90deg)}
 .hgroup ul{list-style:none;margin:0 0 6px;padding:0 0 0 26px;border-left:2px solid var(--line);margin-left:10px}
 .hgroup ul li{border-bottom:0;padding:5px 4px}
-@media(max-width:600px){.seg-head{grid-template-columns:112px minmax(0,1fr)}.seg-all{margin-left:0}.seg-editor{grid-template-columns:112px minmax(0,1fr)}.seg-item .seg-t{min-width:0}.seg-item .seg-t.idle{display:none}}
+@media(max-width:600px){.seg-head{grid-template-columns:132px minmax(0,1fr)}.seg-all{margin-left:0}.seg-editor{grid-template-columns:132px minmax(0,1fr)}.seg-item .seg-t{min-width:0}.seg-item .seg-t.idle{display:none}}
 /* Chống tràn ngang gây scroll ngang */
 img,video,audio,svg,canvas{max-width:100%}
 </style>
@@ -447,7 +451,7 @@ img,video,audio,svg,canvas{max-width:100%}
     };
   })();
   // Phiên bản của bản web này + phiên bản engine tối thiểu cần (so với /api/version).
-  var WEB_VERSION='1.11.0';
+  var WEB_VERSION='1.11.1';
   var REQUIRED_ENGINE_VERSION='1.10.0';
   function setVerInfo(engineVer){
     var e=document.getElementById('verInfo'); if(!e) return;
@@ -759,9 +763,6 @@ img,video,audio,svg,canvas{max-width:100%}
     <p class="wizard-note">Khi di chuyển: model/cache, audio, giọng và nghe thử được sao chép sang root mới; bản cũ được giữ nguyên. Riêng môi trường Python/thư viện AI cần <b>cài lại</b> tại nơi mới (dung lượng lớn, không chuyển được). Không tắt app hoặc rút ổ trong lúc chuyển. Bỏ chọn nếu chỉ muốn đổi đường dẫn mà không chép dữ liệu.</p>
     <div id="storageMoveProgress" class="hide"><progress id="storageMoveBar" max="100" style="width:100%"></progress><p class="sub" id="storageMoveText" style="overflow-wrap:anywhere" aria-live="polite"></p></div>
     <div class="row"><button class="btn primary compact" id="storageSave">Lưu &amp; áp dụng</button><button class="btn" id="storageReload">Tải lại</button></div><div class="msg" id="storageMessage" aria-live="polite"></div><div class="sub" id="storageActive" style="white-space:pre-wrap;overflow-wrap:anywhere"></div>
-    <div class="section-heading" style="margin-top:30px"><h2>Tạo theo từng đoạn</h2></div>
-    <p class="sub">Mỗi văn bản là một group (folder riêng, tên lấy từ dòng đầu). Khoảng lặng chèn thẳng vào file đoạn đầu (1.1), nên file cả bài cũng bắt đầu bằng khoảng lặng này. Áp dụng cho các lần tạo đoạn 1.1 sau khi đổi.</p>
-    <div class="row" style="align-items:center;margin-top:10px"><label class="check" style="margin:0"><input type="checkbox" id="leadOn"> Thêm khoảng lặng ở đầu đoạn 1.1</label><input class="inp" id="leadSec" type="number" min="0" max="10" step="0.5" style="width:90px" aria-label="Số giây lặng"><span class="sub">giây</span></div>
     <div class="section-heading" style="margin-top:30px"><h2>Giao diện</h2></div>
     <p class="sub">Chọn nền sáng, tối, hoặc để theo hệ điều hành.</p>
     <div class="theme-tog" role="group" aria-label="Giao diện sáng tối">
@@ -780,6 +781,7 @@ img,video,audio,svg,canvas{max-width:100%}
     <div class="gen-toolbar">
       <button type="button" class="gen-tool" id="voicePanelBtn" aria-expanded="false"><span class="gt-ic">🎙</span><span class="spin gt-spin hide" aria-hidden="true"></span><span class="gt-val" id="voiceLabel">Chọn giọng đọc</span><span class="gt-caret">▾</span></button>
       <button type="button" class="gen-tool" id="tunePanelBtn" aria-expanded="false"><span class="gt-ic">⚡</span><span class="gt-val" id="rateLabel">Tốc độ 0%</span><span class="gt-caret">▾</span></button>
+      <button type="button" class="gen-tool" id="genSetBtn" aria-expanded="false"><span class="gt-ic">⚙</span><span class="gt-val">Cài đặt</span><span class="gt-caret">▾</span></button>
       <div class="spacer"></div>
       <div class="sample-row"><select id="sampleSelect" aria-label="Chọn văn bản mẫu"><option value="">Thử một văn bản mẫu…</option></select><button class="btn" id="insertSampleBtn">Chèn mẫu</button></div>
       <button class="btn ghost" id="loadBtn">Mở file .txt</button>
@@ -904,6 +906,12 @@ img,video,audio,svg,canvas{max-width:100%}
           <details class="disclosure"><summary>Mô hình &amp; công cụ</summary><button class="btn" id="modelDirBtn">Mở thư mục mô hình</button><p class="sub">Mô hình đã tải nằm trong thư mục hf/hub và models.</p></details>
         </div>
       </section>
+      <section class="card tune-card hide" id="genSetPanel" aria-label="Cài đặt tạo audio">
+        <div class="section-heading"><h2>Cài đặt tạo audio</h2><div class="spacer"></div><button type="button" class="btn ghost" id="genSetClose" aria-label="Đóng">✕</button></div>
+        <label class="check" style="margin:4px 0 10px"><input type="checkbox" id="leadOn"> Thêm khoảng lặng ở đầu đoạn 1.1</label>
+        <div class="row" style="align-items:center"><input class="inp" id="leadSec" type="number" min="0" max="10" step="0.5" style="width:90px" aria-label="Số giây lặng"><span class="sub">giây</span></div>
+        <p class="sub" style="margin:10px 0 0">Khoảng lặng chèn thẳng vào file đoạn đầu (1.1) của group, nên file cả bài cũng bắt đầu bằng nó. Áp dụng cho các lần tạo đoạn 1.1 sau khi đổi.</p>
+      </section>
       <section class="card tune-card hide" id="tunePanel" aria-label="Tùy chỉnh giọng đọc">
         <div class="section-heading"><h2>Tùy chỉnh giọng đọc</h2><div class="spacer"></div><button type="button" class="btn ghost" id="tunePanelClose" aria-label="Đóng">✕</button></div>
         <div id="sliders"><div class="slider"><div class="top"><span>Tốc độ</span><b id="rateV">0%</b></div>
@@ -941,7 +949,7 @@ img,video,audio,svg,canvas{max-width:100%}
         </div>
         </div>
         <div class="seg-head hide" id="segHead"><span class="seg-head-n">ĐOẠN</span><span class="seg-head-g" id="segGroup"></span></div>
-        <div class="seg-editor empty" id="segEditor"><div class="seg-gutter" id="segGutter" aria-label="Các đoạn audio"></div><div class="text-highlight-wrap"><div id="textHighlights" aria-hidden="true"></div><div id="segMeasure" aria-hidden="true"></div><textarea id="text" aria-label="Nội dung cần đọc" placeholder="Viết một câu chuyện, bản tin hoặc bất cứ điều gì bạn muốn kể…"></textarea></div></div><div class="seg-all hide" id="segAll"><button class="btn" id="segAllPlay">▶ Đọc tất cả</button><span class="seg-t" id="segAllTime"></span><span class="sub" id="segAllNote"></span><span class="spacer"></span><a class="btn ghost" id="segAllDl" href="#">⤓ Tải cả bài</a></div><div id="emotionLegend" class="emotion-legend" aria-label="Chú giải màu biểu cảm"></div>
+        <div class="seg-editor empty" id="segEditor"><div class="seg-gutter" id="segGutter" aria-label="Các đoạn audio"></div><div class="text-highlight-wrap"><div id="textHighlights" aria-hidden="true"></div><div id="segMeasure" aria-hidden="true"></div><textarea id="text" aria-label="Nội dung cần đọc" placeholder="Viết một câu chuyện, bản tin hoặc bất cứ điều gì bạn muốn kể…"></textarea></div></div><div class="seg-all hide" id="segAll"><div class="name" id="segAllName"></div><audio id="segAllPlayer" controls preload="metadata"></audio><div class="row" style="margin-top:8px"><a class="btn" id="segAllDl" href="#">Tải MP3</a><button class="btn" id="segAllMerge">Ghép lại cả bài</button><button class="btn" id="segAllFolder">Mở thư mục</button><span class="sub" id="segAllNote"></span></div></div><div id="emotionLegend" class="emotion-legend" aria-label="Chú giải màu biểu cảm"></div>
         <details class="disclosure" style="margin:14px 0 18px;border-top:0;padding-top:0;border-bottom:1px solid var(--line);padding-bottom:14px">
           <summary>Thẻ biểu cảm</summary>
           <div class="row emotion-tools-actions" style="margin:10px 0 6px"><select id="emotionCue" aria-label="Chọn thẻ biểu cảm"></select><button class="btn" id="insertEmotionBtn">Chèn thẻ</button><button class="btn hide" id="setupEmotionsBtn">Thiết lập cảm xúc</button><button class="btn ghost help-link" data-help="emotion">ⓘ Cách hoạt động</button></div>
@@ -1458,7 +1466,7 @@ renderLexicon();
 // Group = chữ dòng đầu: server lưu vào folder riêng "<group>/<số đoạn>_<group>.mp3" và
 // file ghép cả bài "<group>/all_<group>.mp3". Đổi dòng đầu = group mới (group cũ giữ nguyên).
 const SEG_STYLE = /\[(vui|buon|gian|haohung|thitham|kechuyen|macdinh)\]/gi;
-let segs = [], segRun = null, segPlaying = -1, segG = '';   // segPlaying = -2: đang đọc cả bài
+let segs = [], segRun = null, segPlaying = -1, segG = '';
 let segSaved = store.get('segs', []).filter(x=>x.g), segOrphans = store.get('segOrphans', []).filter(x=>x.g);
 let segAllMap = store.get('segAll', {});   // group → {file, dur, sig} của file ghép gần nhất
 const segAudio = new Audio();
@@ -1516,16 +1524,20 @@ function renderAllBar(){
   $('#segHead').classList.toggle('hide', !segs.length);
   $('#segGroup').innerHTML = segs.length ? '📁 Group: <b>'+esc(segG.replace(/_/g,' '))+'</b>' : '';
   $('#segGroup').title = segs.length ? 'Thư mục audio: '+segG+'/' : '';
-  $('#segAll').classList.toggle('hide', !have.length);
+  $('#segAll').classList.toggle('hide', !have.length || segRun);
   if(!have.length) return;
-  const fresh = cur && cur.sig===segSig(), playing = segPlaying===-2;
-  $('#segAllPlay').textContent = playing ? '❚❚ Dừng' : '▶ Đọc tất cả';
-  $('#segAllPlay').disabled = !!segRun;
-  $('#segAllTime').textContent = playing ? fmtSec(segAudio.currentTime)+'/'+fmtSec(cur?.dur) : (fresh ? fmtSec(cur.dur) : '');
-  const miss = segs.length - have.length;
-  $('#segAllNote').textContent = miss ? '(thiếu '+miss+' đoạn chưa có audio)' : '';
-  $('#segAllDl').classList.toggle('hide', !fresh);
-  if(fresh){ $('#segAllDl').href = fileURL(cur.file, true); $('#segAllDl').title = cur.file; }
+  const fresh = !!cur && cur.sig===segSig(), miss = segs.length - have.length, pl = $('#segAllPlayer');
+  $('#segAllName').innerHTML = '<b>Cả bài</b> · '+esc(cur ? cur.file.split('/').pop() : 'all_'+segG)
+    + (cur && !fresh ? ' · <span style="color:#d97706">chưa cập nhật theo văn bản hiện tại</span>' : '');
+  $('#segAllNote').textContent = miss ? 'Thiếu '+miss+' đoạn chưa có audio' : '';
+  $('#segAllMerge').classList.toggle('hide', fresh);
+  $('#segAllDl').classList.toggle('hide', !cur);
+  if(cur){
+    $('#segAllDl').href = fileURL(cur.file, true);
+    $('#segAllDl').textContent = /\.wav$/i.test(cur.file) ? 'Tải WAV' : 'Tải MP3';
+    const key = cur.file+'@'+cur.sig;   // chỉ nạp lại khi file ghép đổi (không làm mất vị trí đang nghe)
+    if(pl.dataset.key !== key){ pl.dataset.key = key; pl.src = fileURL(cur.file); }
+  } else if(pl.dataset.key){ pl.removeAttribute('src'); pl.dataset.key = ''; pl.load(); }
 }
 // Ghép các đoạn đã có audio thành file cả bài: nghỉ 0.5 s giữa dòng, 1 s giữa đoạn văn.
 async function segMerge(){
@@ -1539,16 +1551,15 @@ async function segMerge(){
   segAllMap[segG] = {file: d.file, dur: d.dur, sig: segSig()}; saveSegs(); renderAllBar();
   return segAllMap[segG];
 }
-$('#segAllPlay').onclick = async ()=>{
-  if(segPlaying===-2){ segAudio.pause(); segPlaying = -1; renderGutter(); return; }
-  let cur = segAllMap[segG];
-  try{ if(!cur || cur.sig!==segSig()){ setMsg('Đang ghép cả bài…'); cur = await segMerge(); setMsg(''); } }
-  catch(e){ setMsg('Không ghép được cả bài: '+e.message, true); return; }
-  if(!cur) return;
-  segAudio.src = fileURL(cur.file); segPlaying = -2;
-  segAudio.play().catch(()=>{ segPlaying = -1; renderGutter(); });
-  renderGutter();
+$('#segAllMerge').onclick = async ()=>{
+  const b = $('#segAllMerge'); b.disabled = true; b.textContent = 'Đang ghép…';
+  try{ await segMerge(); setMsg('Đã ghép lại cả bài.'); }
+  catch(e){ setMsg('Không ghép được cả bài: '+e.message, true); }
+  b.disabled = false; b.textContent = 'Ghép lại cả bài';
 };
+$('#segAllFolder').onclick = ()=>fetch('/api/open-folder',{method:'POST'}).catch(()=>{});
+// Chỉ một audio phát một lúc: nghe cả bài thì dừng đoạn đang nghe và ngược lại.
+$('#segAllPlayer').addEventListener('play', ()=>{ if(segPlaying>=0){ segAudio.pause(); segPlaying = -1; renderGutter(); } });
 $('#leadOn').checked = store.get('leadOn', true);
 $('#leadSec').value = store.get('leadSec', 2);
 $('#leadOn').onchange = ()=>store.set('leadOn', $('#leadOn').checked);
@@ -1575,7 +1586,8 @@ function renderGutter(){
     let mid;
     if(s.state==='busy') mid = '<span class="spin"></span><span class="seg-t">đang tạo</span>';
     else if(s.file) mid = '<button class="seg-play" data-segplay="'+i+'" title="'+(playing?'Dừng':'Nghe')+'">'+(playing?'❚❚':'▶')+'</button>'
-      + '<span class="seg-t">'+(playing ? fmtSec(segAudio.currentTime)+'/'+fmtSec(s.dur) : fmtSec(s.dur))+'</span>';
+      + '<span class="seg-t">'+(playing ? fmtSec(segAudio.currentTime)+'/'+fmtSec(s.dur) : fmtSec(s.dur))+'</span>'
+      + '<a class="seg-dl" href="'+fileURL(s.file, true)+'" title="Tải đoạn '+s.name+'" aria-label="Tải đoạn '+s.name+'">⤓</a>';
     else mid = '<span class="seg-t idle">'+(s.state==='queued'?'chờ':s.state==='err'?'lỗi':'')+'</span>';
     const cls = 'seg-item'+(s.ok?' ok':'')+(s.state?' '+s.state:'');
     return '<div class="'+cls+'" style="top:'+(tops[i]||0)+'px;height:'+lh+'px" title="'+esc(s.state==='err'&&s.err ? s.err : s.file ? s.file.split('/').pop() : 'Đoạn '+s.name)+'">'
@@ -1588,7 +1600,7 @@ $('#segGutter').addEventListener('click', ev=>{
   const b = ev.target.closest('[data-segplay]'); if(!b) return;
   const i = +b.dataset.segplay, s = segs[i];
   if(segPlaying===i){ segAudio.pause(); segPlaying = -1; renderGutter(); return; }
-  segAudio.src = fileURL(s.file); segPlaying = i;
+  $('#segAllPlayer').pause(); segAudio.src = fileURL(s.file); segPlaying = i;
   segAudio.play().catch(()=>{ segPlaying = -1; renderGutter(); });
   renderGutter();
 });
@@ -1597,12 +1609,11 @@ $('#segGutter').addEventListener('change', ev=>{
   segs[+c.dataset.segok].ok = c.checked; saveSegs(); renderGutter();
 });
 segAudio.addEventListener('timeupdate', ()=>{
-  if(segPlaying===-2){ renderAllBar(); return; }
   const t = $('#segGutter').querySelectorAll('.seg-item')[segPlaying]?.querySelector('.seg-t');
   if(t && segs[segPlaying]) t.textContent = fmtSec(segAudio.currentTime)+'/'+fmtSec(segs[segPlaying].dur);
 });
 segAudio.addEventListener('ended', ()=>{ segPlaying = -1; renderGutter(); });
-segAudio.addEventListener('error', ()=>{ if(segPlaying===-2){ setMsg('Không phát được file cả bài (server local chưa bật?).', true); segPlaying = -1; renderGutter(); } if(segPlaying>=0){ setMsg('Không phát được audio đoạn '+segs[segPlaying].name+' (file đã bị xoá hoặc server local chưa bật).', true); segPlaying = -1; renderGutter(); } });
+segAudio.addEventListener('error', ()=>{ if(segPlaying>=0){ setMsg('Không phát được audio đoạn '+segs[segPlaying].name+' (file đã bị xoá hoặc server local chưa bật).', true); segPlaying = -1; renderGutter(); } });
 function audioDur(name){
   return new Promise(ok=>{ const a = new Audio(); a.preload = 'metadata';
     a.onloadedmetadata = ()=>ok(isFinite(a.duration) ? a.duration : 0); a.onerror = ()=>ok(0); a.src = fileURL(name); });
@@ -1648,6 +1659,7 @@ async function runSegments(base, chain){
   }
   $('#result').style.display = 'none';
   if(segPlaying>=0){ segAudio.pause(); segPlaying = -1; }
+  $('#segAllPlayer').pause();
   todo.forEach(i=>{ segs[i].state = 'queued'; segs[i].err = ''; });
   renderGutter();
   let done = 0, made = 0, failed = 0;
@@ -1681,7 +1693,7 @@ async function runSegments(base, chain){
   }
   if(mergeErr) setMsg('Xong '+made+' đoạn'+(failed?', lỗi '+failed+' đoạn':'')+'.'+mergeErr, true);
   else if(failed) setMsg('Xong '+made+' đoạn, lỗi '+failed+' đoạn (rê chuột vào chữ "lỗi" để xem). Bấm Tạo audio để thử lại các đoạn chưa tick.', true);
-  else setMsg((canceled?'Đã hủy. ':'')+'Xong '+made+' đoạn, đã ghép cả bài. Nghe thử ở cột bên trái hoặc ▶ Đọc tất cả; tick ✓ đoạn đã ưng, bấm Tạo audio lại để làm lại các đoạn chưa tick.');
+  else setMsg((canceled?'Đã hủy. ':'')+'Xong '+made+' đoạn, đã ghép cả bài. Nghe từng đoạn ở cột bên trái hoặc nghe Cả bài bên dưới; tick ✓ đoạn đã ưng, bấm Tạo audio lại để làm lại các đoạn chưa tick.');
 }
 segRefresh();
 if(document.fonts) document.fonts.ready.then(()=>renderGutter());
@@ -3020,16 +3032,19 @@ document.addEventListener('engine:up', function(){ try{ loadVoices(); loadHistor
     (function(){
       var vpBtn=$id('voicePanelBtn'), vCard=document.querySelector('.voice-card'), vpClose=$id('voicePanelClose');
       var tpBtn=$id('tunePanelBtn'), tCard=$id('tunePanel'), tpClose=$id('tunePanelClose');
+      var spBtn=$id('genSetBtn'), sCard=$id('genSetPanel'), spClose=$id('genSetClose');
       function setPanel(card,btn,show){ if(card) card.classList.toggle('hide',!show); if(btn) btn.setAttribute('aria-expanded',show?'true':'false'); }
-      function closeAll(){ setPanel(vCard,vpBtn,false); setPanel(tCard,tpBtn,false); }
+      function closeAll(){ setPanel(vCard,vpBtn,false); setPanel(tCard,tpBtn,false); setPanel(sCard,spBtn,false); }
       function openOnly(card,btn){ var show=card&&card.classList.contains('hide'); closeAll(); if(show) setPanel(card,btn,true); }
       if(vpBtn) vpBtn.onclick=function(e){ e.stopPropagation(); openOnly(vCard,vpBtn); };
       if(tpBtn) tpBtn.onclick=function(e){ e.stopPropagation(); openOnly(tCard,tpBtn); };
       if(vpClose) vpClose.onclick=function(e){ e.stopPropagation(); setPanel(vCard,vpBtn,false); };
       if(tpClose) tpClose.onclick=function(e){ e.stopPropagation(); setPanel(tCard,tpBtn,false); };
+      if(spBtn) spBtn.onclick=function(e){ e.stopPropagation(); openOnly(sCard,spBtn); };
+      if(spClose) spClose.onclick=function(e){ e.stopPropagation(); setPanel(sCard,spBtn,false); };
       document.addEventListener('click', function(e){
         var t=e.target;
-        if(t.closest && (t.closest('.voice-card')||t.closest('#voicePanelBtn')||t.closest('#tunePanel')||t.closest('#tunePanelBtn'))) return;
+        if(t.closest && (t.closest('.voice-card')||t.closest('#voicePanelBtn')||t.closest('#tunePanel')||t.closest('#tunePanelBtn')||t.closest('#genSetPanel')||t.closest('#genSetBtn'))) return;
         closeAll();
       });
       // Hiển thị giọng đang chọn + tốc độ ngay trên toolbar (ngoài popover).
