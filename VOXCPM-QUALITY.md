@@ -559,3 +559,20 @@ Bộ đo `bench_voxcpm.py`, ASR PhoWhisper-medium, seed 1000+. Có 76 lần sinh
 
 **Việc tiếp theo:** cụm đầu bài vẫn "vào lạnh" (không có ngữ cảnh). Hướng: cho cụm đầu nối tiếp từ chính giọng mẫu (lời mẫu tự lấy bằng ASR khi giọng chưa có `ref_text`), giống cơ chế đã sửa ranh giới đoạn.
 
+### 6.5 Đo lại: engine v1.8.10 (cụm đầu nối từ đoạn cuối giọng mẫu), 6 lần/bài, cùng seed
+
+Chế độ đơn ra **y hệt** v1.8.9 với cùng seed: sinh là tất định theo seed, nên so đơn ↔ nối là so cặp.
+
+| Ca | SER đơn → nối | Nhảy F0 ranh giới TB / max (st) đơn → nối | Gen TB đơn → nối |
+|---|---|---|---|
+| Einstein ×6 | 7.8% → 8.9% (chênh do cách đọc tên ngoại) | 1.48 / 2.60 → 0.73 / 1.20 | 47 → 57 s |
+| Khổng Tử ×6 | 1.8% → 2.0% | 3.23 / 6.25 → **2.07 / 4.85** | 42 → 41 s |
+| Dài ×4 | 5.6% → 6.4% | 2.55 / 5.30 → **0.56 / 1.40** | 93 → 103 s |
+
+- Lỗi chữ thật (bỏ tên ngoại, "nghìn", "lễ") gần như như nhau giữa hai chế độ; chênh SER chủ yếu do biến thể đọc tên ngoại.
+- Prompt giọng mẫu lấy được 5.85 s: «…mười năm tại một công ty đóng tàu lớn sau đó nghỉ việc để ra kinh doanh riêng nhưng cuối cùng.». Mẫu kết thúc giữa câu và ASR không có dấu câu, nên chưa chọn được chỗ cắt ở ranh giới câu.
+- **Chữ đầu (số), medium chấm: đơn 54/60, nối 53/60.** "ba" tăng 4→5/6, "chín" 4→6/6, nhưng **"năm" giảm 4→1/6** (medium nghe "nam").
+  - Ở 3/5 lần "năm" bị chấm sai, small lại nghe là "năm". "năm"/"nam" chỉ khác độ dài nguyên âm, cần nghe tai.
+- Giữa câu: nối 60/60, đơn 58/60.
+- Chưa deploy 1.8.10; chờ nghe tai "năm".
+
