@@ -414,7 +414,7 @@ img,video,audio,svg,canvas{max-width:100%}
     };
   })();
   // Phiên bản của bản web này + phiên bản engine tối thiểu cần (so với /api/version).
-  var WEB_VERSION='1.9.26';
+  var WEB_VERSION='1.9.27';
   var REQUIRED_ENGINE_VERSION='1.8.10';
   function setVerInfo(engineVer){
     var e=document.getElementById('verInfo'); if(!e) return;
@@ -502,16 +502,25 @@ img,video,audio,svg,canvas{max-width:100%}
       timer=setInterval(function(){ ping(); }, 5000); // dò đều để phát hiện engine bật/tắt
       // Web tĩnh (GitHub Pages) hay bị trình duyệt cache: tự dò version.txt, có bản
       // mới thì hiện banner "Tải lại" để người dùng cập nhật mà không phải reload tay.
-      var webUpdShown=false;
+      var webUpdShown=false, webNewVer='';
+      function newerVer(a,b){   // a mới hơn b?
+        a=String(a).split('.'); b=String(b).split('.');
+        for(var i=0;i<Math.max(a.length,b.length);i++){ var x=parseInt(a[i]||0,10)||0, y=parseInt(b[i]||0,10)||0; if(x!==y) return x>y; }
+        return false;
+      }
       function checkWebUpdate(){
         fetch('version.txt?t='+Date.now(),{cache:'no-store'})
           .then(function(r){ return r.ok?r.text():Promise.reject(); })
           .then(function(t){ t=(t||'').trim();
-            if(t && t!==WEB_VERSION && !webUpdShown){ webUpdShown=true;
+            if(t && newerVer(t, WEB_VERSION) && !webUpdShown){ webUpdShown=true; webNewVer=t;
               var b=document.getElementById('webUpdate'); if(b) b.classList.remove('hide'); }
           }).catch(function(){});
       }
-      var rb=document.getElementById('webUpdateBtn'); if(rb) rb.onclick=function(){ location.reload(); };
+      // GitHub Pages cache index.html 10 phút: reload thường vẫn ra bản cũ → banner hiện lại mãi.
+      // Mở lại bằng URL có ?v=<bản mới> để trình duyệt và CDN đều lấy bản mới.
+      var rb=document.getElementById('webUpdateBtn'); if(rb) rb.onclick=function(){
+        location.replace(location.pathname+'?v='+encodeURIComponent(webNewVer||Date.now())+location.hash);
+      };
       checkWebUpdate(); setInterval(checkWebUpdate, 60000);
       window.addEventListener('focus', function(){ ping(); }); // quay lại tab kiểm tra ngay
       // Đóng tab → báo engine tắt (nếu beacon lỗi, engine vẫn tự tắt sau ~90s mất heartbeat).
