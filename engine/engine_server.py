@@ -1684,6 +1684,42 @@ def voice_prompt(ref_raw, ref, tmp_files):
     return chain_prompt(wav, sr, " ".join(words), hyp, tmp_files)
 
 
+def segment_prompt(path, text, tmp_files):
+    """Web tạo theo từng đoạn: audio đã tạo của đoạn ngay trước (+ lời của nó) làm prompt cho
+    đoạn này. Đoạn trước ngắn (≤ VOXCPM_CHAIN_SEC + 2 s) → dùng cả đoạn, không cần ASR; dài hơn →
+    cần ASR để cắt đúng chữ (chain_tail), không có ASR thì bỏ (None)."""
+    import soundfile as sf
+    sr = MODEL.sample_rate
+    try:
+        wav, sr0 = sf.read(path, dtype="float32", always_2d=False)
+    except Exception:                      # mp3 với libsndfile cũ → librosa
+        import librosa
+        wav, sr0 = librosa.load(path, sr=None, mono=True)
+    wav = np.asarray(wav, dtype=np.float32)
+    if wav.ndim > 1:
+        wav = wav.mean(axis=1)
+    if sr0 != sr:
+        import librosa
+        wav = librosa.resample(wav, orig_sr=sr0, target_sr=sr)
+    text = re.sub(r"\{[^{}]*\}|\[[^\]]*\]", " ", text or "")   # bỏ thẻ mô tả / cảm xúc
+    text = normalize_vi(close_lines(space_after_punct(text))).strip()
+    wav = trim_lead_silence_soft(wav, sr)
+    if not text or wav.size < sr:
+        return None
+    if len(wav) / sr <= VOXCPM_CHAIN_SEC + 2:
+        tail = np.concatenate([trim_tail_soft(wav, sr), np.zeros(int(sr * VOXCPM_PROMPT_TAIL), dtype=np.float32)])
+        tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+        tmp.close()
+        sf.write(tmp.name, tail, sr)
+        tmp_files.append(tmp.name)
+        return tmp.name, prompt_join(text), round(len(tail) / sr, 2)
+    if ASR["pipe"] is None:
+        return None
+    with MODEL_LOCK:
+        hyp = asr_words(wav, sr, len(_syllables(text)))
+    return chain_prompt(wav, sr, text, hyp, tmp_files)
+
+
 def chain_prompt(wav, sr, text, hyp, tmp_files):
     """Ghi đoạn cuối cụm (chain_tail) ra file tạm làm prompt: (đường dẫn, lời thoại, giây) hoặc None."""
     picked = chain_tail(wav, sr, text, hyp)
@@ -1722,12 +1758,23 @@ def synthesize(req, job):
             # BÁM GIỌNG GỐC: ở reference, nếu có lời mẫu tin cậy thì kèm audio+lời mẫu
             # (prompt) cạnh reference — không đệm lặng (pad=False) để prompt không thêm
             # khoảng nghỉ. Không có lời mẫu → reference thuần (đệm lặng như cũ).
-            use_refprompt = mode == "reference" and VOXCPM_REFPROMPT and bool(ref_text) and not prompt_wav
+            seg = None   # audio đoạn trước do web gửi (tạo theo từng đoạn) → nối giọng
+            if mode == "reference" and req.get("chain_wav") and os.path.exists(req["chain_wav"]):
+                try:
+                    seg = segment_prompt(req["chain_wav"], req.get("chain_text") or "", tmp_files)
+                except Exception as e:
+                    log("không đọc được audio đoạn trước, đọc như đoạn đầu:", e)
+            use_refprompt = (mode == "reference" and VOXCPM_REFPROMPT and bool(ref_text) and not prompt_wav
+                             and not seg)
             ref = ref_raw
             if mode in ("reference", "ref_continuation"):  # dọn mẫu: mono/SR/âm lượng/cắt lặng
                 ref = prep_voxcpm_ref(ref_raw, tmp_files, pad=not use_refprompt,
                                       tail=VOXCPM_PROMPT_TAIL if use_refprompt else 0.0)
-            if use_refprompt:
+            if seg:
+                prompt_wav, prompt_text = seg[:2]
+                job["head_prompt"] = {"sec": seg[2], "text": seg[1].strip(), "from": "prev"}
+                log(f"nối giọng từ {seg[2]} s cuối đoạn trước: «{seg[1].strip()}»")
+            elif use_refprompt:
                 prompt_wav, prompt_text = ref, prompt_join(normalize_vi(ref_text))
             elif (mode == "reference" and VOXCPM_CHAIN and VOXCPM_HEADPROMPT and ASR["pipe"] is not None
                   and req.get("chain", True) and req.get("asr_check", True)):

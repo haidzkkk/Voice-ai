@@ -22,7 +22,7 @@ import (
 )
 
 const appID = "giongai-v1"
-const appVersion = "1.8.10" // phiên bản engine; web so sánh để gợi ý cập nhật
+const appVersion = "1.9.0" // phiên bản engine; web so sánh để gợi ý cập nhật
 const defaultPort = 17860
 
 // UI chạy trên web (GitHub Pages); binary chỉ là engine chạy local.
@@ -88,6 +88,26 @@ type ttsRequest struct {
 	PromptB64  string `json:"prompt_b64"`
 	PromptText string `json:"prompt_text"`
 	Desc       string `json:"desc"` // mô tả cách đọc (chỉ reference mode)
+	// Tạo theo từng đoạn (web chia văn bản theo dòng): Label = số đoạn ("2.1") để đặt tên file;
+	// ChainFile = file audio đã tạo của đoạn ngay trước (trong thư mục kết quả) + lời của nó,
+	// VoxCPM dùng làm prompt để đọc nối giọng.
+	Label     string `json:"label"`
+	ChainFile string `json:"chain_file"`
+	ChainText string `json:"chain_text"`
+}
+
+var labelChars = regexp.MustCompile(`[^0-9.]+`)
+
+// chainPath: đường dẫn file đoạn trước nếu hợp lệ (chỉ tên file, nằm trong thư mục kết quả).
+func chainPath(name string) string {
+	if name == "" || filepath.Base(name) != name || !isAudio(name) {
+		return ""
+	}
+	p := filepath.Join(outDir, name)
+	if st, err := os.Stat(p); err != nil || st.IsDir() {
+		return ""
+	}
+	return p
 }
 
 func previewDir() string { return filepath.Join(dataRoot(), "previews") }
@@ -161,7 +181,7 @@ func startJob(in ttsRequest) *job {
 		var err error
 		ext := "mp3"
 		if local {
-			mp3, ext, err = synthEngine(ctx, in.Engine, j.ID, text, in.Voice, in.Custom, in.Rate, in.Volume, in.Mode, in.PromptB64, in.PromptText, in.Desc, prog)
+			mp3, ext, err = synthEngine(ctx, in.Engine, j.ID, text, in.Voice, in.Custom, in.Rate, in.Volume, in.Mode, in.PromptB64, in.PromptText, in.Desc, chainPath(in.ChainFile), in.ChainText, prog)
 		} else {
 			mp3, err = Synthesize(ctx, text, o, prog)
 		}
@@ -176,6 +196,9 @@ func startJob(in ttsRequest) *job {
 			return
 		}
 		name := strings.TrimSuffix(fileNameFor(text), ".mp3") + "." + ext
+		if label := strings.Trim(labelChars.ReplaceAllString(in.Label, ""), "."); label != "" {
+			name = name[:16] + "doan" + label + "_" + name[16:] // 20060102_150405_doan2.1_…
+		}
 		dir := outDir
 		if in.Preview {
 			dir, name = previewDir(), previewName(in)+"."+ext

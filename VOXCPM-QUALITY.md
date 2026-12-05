@@ -445,6 +445,14 @@ Nếu nghe kém hơn, tắt bằng `GIONGAI_VOXCPM_REFPROMPT=0` hoặc xoá lờ
 | Cổng lặng đầu chỉ chạy khi cụm không có prompt (có prompt thì vào tiếng sớm là bình thường; cổng ASR vẫn chạy) | tránh sinh lại thừa | `synthesize` |
 | Bộ đo: ca số cũng chạy cả đơn và nối (`_noi`), bảng số tách theo chế độ + dòng tổng | đo trực tiếp lỗi 5 | `bench_voxcpm.py` |
 
+**engine v1.9.0 + web v1.10.0 (2026-12-05) — tạo theo từng đoạn**
+
+| Đã làm | Chỗ sửa |
+|---|---|
+| Web: mỗi dòng có chữ là **một đoạn audio riêng**, tên `đoạn văn.dòng` (đoạn văn ngăn bằng dòng trống). Cột trái ô nhập: số đoạn, nút nghe, thời lượng, ô tick "ưng". Tạo audio = tạo lần lượt các đoạn **chưa tick**; khoá ô nhập khi đang tạo; file bản cũ của đoạn được tạo lại bị xoá. Sửa chữ một dòng → dòng đó mất audio + tick (file cũ xoá ở lần tạo sau). Áp cho mọi chế độ. Thẻ `{mô tả}`/`[cảm xúc]` được mang sang các dòng sau (chỉ với VoxCPM) | `web/index.html` (parseSegments, runSegments, renderGutter) |
+| VoxCPM: mỗi đoạn là một lần sinh riêng; đoạn sau nhận **audio của đoạn ngay trước** (đã tick hoặc vừa tạo) + lời của nó làm prompt. Đoạn trước ≤ 8 s dùng cả đoạn (không cần ASR); dài hơn thì cắt đoạn cuối bằng ASR (chỉ máy CUDA), không có ASR thì nối từ giọng mẫu như cụm đầu | `segment_prompt`, `synthesize`; Go `chain_file`/`chain_text`, `chainPath` |
+| File đặt tên `…_doan2.1_…` | Go `startJob` (`label`) |
+
 ## 5b. Ghi chú môi trường đo (2026-12-05)
 
 - Bench: `engine/bench_voxcpm.py` (`gen` → `score`). Dữ liệu app thật ở `~/GiongAI` (engine, voices).
