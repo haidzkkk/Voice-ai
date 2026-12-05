@@ -380,7 +380,12 @@ body{min-height:100vh}
   .editor-card{flex:0 0 auto}
   .editor-card .text-highlight-wrap{flex:0 0 auto;min-height:0}
 }
-html,body{overflow-x:hidden}
+html,body{overflow-x:clip}   /* clip, không phải hidden: hidden biến body thành khung cuộn → sidebar/topbar sticky bị trôi */
+@media(min-width:901px){
+  /* Sidebar + thanh trên cùng ghim cố định, chỉ phần giữa cuộn */
+  .topbar{position:sticky;top:0;z-index:40;background:var(--bg);margin:-30px -30px 20px;padding:18px 30px 14px;border-bottom:1px solid transparent;transition:border-color .15s,box-shadow .15s}
+  .topbar.stuck{border-bottom-color:var(--line);box-shadow:0 8px 24px -18px rgba(10,12,30,.35)}
+}
 /* ===== Tạo theo từng đoạn: cột trái mỗi dòng = 1 đoạn audio (số đoạn, nghe, thời lượng, tick ưng) ===== */
 .seg-editor{display:grid;grid-template-columns:170px minmax(0,1fr);gap:8px;align-items:start}
 .seg-editor.empty{grid-template-columns:0 minmax(0,1fr);gap:0}
@@ -451,7 +456,7 @@ img,video,audio,svg,canvas{max-width:100%}
     };
   })();
   // Phiên bản của bản web này + phiên bản engine tối thiểu cần (so với /api/version).
-  var WEB_VERSION='1.11.1';
+  var WEB_VERSION='1.11.2';
   var REQUIRED_ENGINE_VERSION='1.10.0';
   function setVerInfo(engineVer){
     var e=document.getElementById('verInfo'); if(!e) return;
@@ -1695,6 +1700,7 @@ async function runSegments(base, chain){
   else if(failed) setMsg('Xong '+made+' đoạn, lỗi '+failed+' đoạn (rê chuột vào chữ "lỗi" để xem). Bấm Tạo audio để thử lại các đoạn chưa tick.', true);
   else setMsg((canceled?'Đã hủy. ':'')+'Xong '+made+' đoạn, đã ghép cả bài. Nghe từng đoạn ở cột bên trái hoặc nghe Cả bài bên dưới; tick ✓ đoạn đã ưng, bấm Tạo audio lại để làm lại các đoạn chưa tick.');
 }
+addEventListener('scroll', ()=>{ const t = document.querySelector('.topbar'); if(t) t.classList.toggle('stuck', scrollY > 4); }, {passive:true});
 segRefresh();
 if(document.fonts) document.fonts.ready.then(()=>renderGutter());
 
