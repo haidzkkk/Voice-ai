@@ -98,6 +98,11 @@ VOXCPM_TAIL_KEEP = 0.15
 # =0 tắt hẳn. Số lần sinh lại tối đa mỗi cụm: GIONGAI_VOXCPM_ASR_RETRY.
 VOXCPM_ASR = (os.environ.get("GIONGAI_VOXCPM_ASR") or "auto").strip().lower()
 VOXCPM_ASR_RETRY = max(0, int(os.environ.get("GIONGAI_VOXCPM_ASR_RETRY") or 2))
+# Phase 2 — nối ngữ cảnh: cụm sau lấy vài giây cuối của cụm trước (đã được nghe lại là
+# sạch) làm prompt, để giữ tông/tốc độ qua ranh giới đoạn thay vì "bắt đầu lại" từ giọng
+# mẫu. Cần ASR để biết chữ của đoạn cuối đó. GIONGAI_VOXCPM_CHAIN=0 để tắt.
+VOXCPM_CHAIN = (os.environ.get("GIONGAI_VOXCPM_CHAIN") or "1") != "0"
+VOXCPM_CHAIN_SEC = max(1.5, float(os.environ.get("GIONGAI_VOXCPM_CHAIN_SEC") or 6.0))
 # Khoảng NGHỈ (giây) chèn giữa hai ĐOẠN VĂN (ranh giới "para", tức người dùng
 # tách bằng dòng trống) khi VoxCPM nối các đoạn — để nghỉ như hết đoạn thay vì
 # đọc dính liền. Trong cùng một đoạn vẫn nối liền mạch (crossfade). Chỉnh qua
@@ -1582,8 +1587,9 @@ def cut_after(wav, sr, t):
     return wav[: min(wav.shape[0], int((t + 0.15) * sr))]
 
 
-def asr_checked(gen, wav, text, sr, job, idx):
-    """Nghe lại cụm vừa sinh; cắt chữ thừa ở đuôi; sai thì sinh lại (gen()), giữ bản ít lỗi nhất."""
+def asr_checked(gen, wav, text, sr, job, idx, info=None):
+    """Nghe lại cụm vừa sinh; cắt chữ thừa ở đuôi; sai thì sinh lại (gen()), giữ bản ít lỗi nhất.
+    info (dict) nhận lại chữ nghe được + phán xử của bản được giữ (để nối ngữ cảnh)."""
     ref = _syllables(text)
     best = None
     for attempt in range(VOXCPM_ASR_RETRY + 1):
@@ -1605,10 +1611,68 @@ def asr_checked(gen, wav, text, sr, job, idx):
             log(f"cụm {idx + 1} lần {attempt + 1}: đầu {j['head']}, mất cuối {j['lost_tail']}, chuỗi lạ {j['run']}, "
                 f"lẻ {j['body']}, thừa cuối {j['extra']}{' (đã cắt)' if j['tail_cut'] is not None else ''}")
         if best is None or j["cost"] < best[0]:
-            best = (j["cost"], wav)
+            best = (j["cost"], wav, hyp, j["bad"])
         if not j["bad"]:
             break
+    if info is not None:
+        info.update(hyp=best[2], bad=best[3])
     return best[1]
+
+
+def chain_tail(wav, sr, text, hyp, max_sec=None, min_sec=1.5):
+    """Chọn đoạn cuối cụm vừa sinh làm prompt cho cụm sau: bắt đầu ở đầu một chữ mà ASR
+    nghe khớp (ưu tiên ngay sau dấu câu), dài ≤ max_sec. Trả (mẫu bắt đầu, lời thoại của
+    đoạn đó) hoặc None nếu không có chỗ cắt tin cậy."""
+    max_sec = VOXCPM_CHAIN_SEC if max_sec is None else max_sec
+    words = text.split()
+    owner = [k for k, w in enumerate(words) for _ in _syllables(w)]
+    ref = _syllables(text)
+    if not ref or len(owner) != len(ref):
+        return None
+    heard_at = {ri: hyp[hi][1] for op, ri, hi in _align(ref, [h[0] for h in hyp]) if op == "ok"}
+    first = {}
+    for si, k in enumerate(owner):
+        first.setdefault(k, si)
+    dur = len(wav) / sr
+    best = None
+    for k, si in first.items():
+        t = 0.0 if k == 0 else heard_at.get(si)
+        if t is None or not (min_sec <= dur - t <= max_sec):
+            continue
+        clause = k == 0 or words[k - 1][-1] in ".,;:!?…"
+        key = (clause and dur - t >= 3.0, clause, dur - t)
+        if best is None or key > best[0]:
+            best = (key, k, t)
+    if best is None:
+        return None
+    _, k, t = best
+    cut = 0
+    if k:   # mốc ASR lệch ±0.2 s: cắt ở khung 10 ms nhỏ tiếng nhất ngay trước chữ
+        win = max(1, int(sr * 0.01))
+        a, b = max(0, int((t - 0.25) * sr)), min(len(wav), int((t + 0.03) * sr))
+        n = (b - a) // win
+        if n:
+            rms = np.sqrt(np.mean(wav[a: a + n * win].reshape(-1, win) ** 2, axis=1))
+            cut = a + int(np.argmin(rms)) * win
+        else:
+            cut = int(t * sr)
+    return cut, " ".join(words[k:])
+
+
+def chain_prompt(wav, sr, text, hyp, tmp_files):
+    """Ghi đoạn cuối cụm (chain_tail) ra file tạm làm prompt: (đường dẫn, lời thoại, giây) hoặc None."""
+    picked = chain_tail(wav, sr, text, hyp)
+    if picked is None:
+        return None
+    cut, words = picked
+    tail = trim_tail_soft(np.asarray(wav[cut:], dtype=np.float32), sr)
+    tail = np.concatenate([tail, np.zeros(int(sr * VOXCPM_PROMPT_TAIL), dtype=np.float32)])
+    import soundfile as sf
+    tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+    tmp.close()
+    sf.write(tmp.name, tail, sr)
+    tmp_files.append(tmp.name)
+    return tmp.name, prompt_join(words), round(len(tail) / sr, 2)
 
 
 def synthesize(req, job):
@@ -1653,8 +1717,13 @@ def synthesize(req, job):
             def vox_text(g, desc):
                 t = normalize_vi(g)   # chuẩn hoá số/ký hiệu→chữ
                 return f"({desc}){t}" if desc else t
-            run = lambda g, desc: MODEL.synth(vox_text(g, desc), ref, mode, prompt_wav, prompt_text)
+            # pw/pt: prompt nối ngữ cảnh từ cụm trước (Phase 2), thay prompt mặc định.
+            run = lambda g, desc, pw=None, pt=None: MODEL.synth(
+                vox_text(g, desc), ref, mode, pw or prompt_wav, pt if pw else prompt_text)
 
+        chaining = (ARGS.model != "vieneu" and mode == "reference" and VOXCPM_CHAIN and ASR["pipe"] is not None
+                    and req.get("chain", True) and req.get("asr_check", True))
+        chain = None   # (file, lời, giây) — đoạn cuối cụm trước, đã nghe lại là sạch
         job["total"] = len(groups)
         parts = []   # VieNeu: xen khoảng lặng GAP
         segs = []    # model clone: các đoạn tiếng, nối liền bằng crossfade
@@ -1662,10 +1731,13 @@ def synthesize(req, job):
         for i, (g, kind, tag) in enumerate(groups):
             if job.get("cancel"):
                 raise InterruptedError("đã hủy")
+            cp = chain[:2] if chain and not tag else ()   # mô tả cảm xúc "(…)" không đi cùng nối tiếp
+            gen = (lambda: run(g)) if ARGS.model == "vieneu" else (lambda: run(g, tag, *cp))
             with MODEL_LOCK:
-                wav = run(g) if ARGS.model == "vieneu" else run(g, tag)
+                wav = gen()
             sr = MODEL.sample_rate
-            if ARGS.model != "vieneu" and VOXCPM_ONSET_RETRY:
+            # Cụm nối tiếp đọc tiếp ngay sau quãng lặng của prompt → vào tiếng sớm là bình thường.
+            if ARGS.model != "vieneu" and VOXCPM_ONSET_RETRY and not cp:
                 # Vào tiếng ngay khung đầu → hay méo chữ đầu cụm: sinh lại, giữ bản lặng đầu dài nhất.
                 best, best_lead = wav, lead_silence(wav, sr)
                 for _ in range(VOXCPM_ONSET_RETRY):
@@ -1673,14 +1745,22 @@ def synthesize(req, job):
                         break
                     log(f"cụm {i + 1}: vào tiếng ngay đầu ({best_lead * 1000:.0f} ms) → sinh lại")
                     with MODEL_LOCK:
-                        wav = run(g, tag)
+                        wav = gen()
                     lead = lead_silence(wav, sr)
                     if lead > best_lead:
                         best, best_lead = wav, lead
                 wav = best
             if ARGS.model != "vieneu" and ASR["pipe"] is not None and req.get("asr_check", True):
-                wav = asr_checked(lambda: run(g, tag), np.asarray(wav, dtype=np.float32).reshape(-1),
-                                  normalize_vi(g), sr, job, i)
+                info = {}
+                wav = asr_checked(gen, np.asarray(wav, dtype=np.float32).reshape(-1),
+                                  normalize_vi(g), sr, job, i, info)
+                chain = None
+                if chaining and info.get("bad") is False and i < len(groups) - 1:
+                    chain = chain_prompt(wav, sr, normalize_vi(g), info["hyp"], tmp_files)
+                    if chain:
+                        log(f"cụm {i + 2}: nối tiếp từ {chain[2]} s cuối cụm {i + 1}: «{chain[1].strip()}»")
+                    job.setdefault("chain", []).append({"from": i, "sec": chain[2] if chain else 0,
+                                                        "text": chain[1].strip() if chain else ""})
             seg = np.asarray(wav, dtype=np.float32).reshape(-1)
             if ARGS.model == "vieneu":
                 parts.append(seg)

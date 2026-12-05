@@ -428,6 +428,15 @@ Nếu nghe kém hơn, tắt bằng `GIONGAI_VOXCPM_REFPROMPT=0` hoặc xoá lờ
 | Đệm 0.3 s lặng **trước** cụm khi đưa cho PhoWhisper-small (trừ lại vào mốc thời gian) | Cụm vào tiếng sát khung đầu làm small hay nghe sai chữ đầu: 22/60 cụm đầu bị báo "đầu sai", có cụm bị báo 3 lần liền dù medium nghe đúng → sinh lại thừa, chậm thêm ~35% | `asr_words` |
 | Ghi chữ small nghe được (5 âm tiết đầu + 5 cuối) vào log `asr` | Lần đo sau phân biệt được báo đúng / báo nhầm | `asr_checked` |
 
+**engine v1.8.9 (2026-12-05) — Phase 2: nối ngữ cảnh giữa các cụm**
+
+| Đã làm | Sửa lỗi | Chỗ sửa |
+|---|---|---|
+| Cụm sau dùng **đoạn cuối cụm trước** (≤ 6 s, `GIONGAI_VOXCPM_CHAIN_SEC`) làm prompt, kèm lời thoại của đoạn đó; giọng mẫu vẫn giữ làm reference. Model đọc tiếp cùng tông/tốc độ thay vì "bắt đầu lại" ở mỗi đoạn | 1, 2 (đổi tông/tốc độ ở ranh giới đoạn) | `chain_tail`, `chain_prompt`, `synthesize` |
+| Chỗ cắt: đầu một chữ mà PhoWhisper-small nghe khớp; ưu tiên ngay sau dấu câu và dài ≥ 3 s; cắt ở khung 10 ms nhỏ tiếng nhất trong 0.25 s trước chữ (mốc ASR lệch). Đuôi prompt: cắt mềm + 0.2 s lặng | tránh prompt lệch lời / dính chữ | `chain_tail` |
+| Chỉ nối khi cụm trước đã được nghe lại là **sạch** (không thì quay về giọng mẫu, tránh lan lỗi); không nối cụm có mô tả cảm xúc `{…}`; cần ASR (mặc định chỉ máy CUDA). Cụm nối tiếp bỏ cổng lặng đầu (vào tiếng sớm là bình thường), cổng ASR vẫn chạy. Tắt: `GIONGAI_VOXCPM_CHAIN=0` hoặc `chain: false` trong request | an toàn | `synthesize` |
+| Bộ đo: bài thật chạy cả **đơn** và **nối tiếp** (`_noi`), thêm bài dài `dai` (Einstein + Khổng Tử, 4 cụm, 3 ranh giới); cột mới: nhảy F0 / tốc độ ở ranh giới đoạn, số cụm nối tiếp. Baseline v1.8.7 (đơn): nhảy F0 Einstein 1.78 st (max 3.10), Khổng Tử 2.73 st (max 6.25, dòng tiêu đề) | đo lỗi 1 trực tiếp | `bench_voxcpm.py` |
+
 ## 5b. Ghi chú môi trường đo (2026-12-05)
 
 - Bench: `engine/bench_voxcpm.py` (`gen` → `score`). Dữ liệu app thật ở `~/GiongAI` (engine, voices).

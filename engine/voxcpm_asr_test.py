@@ -8,13 +8,13 @@ from pathlib import Path
 import numpy as np
 
 TREE = ast.parse(Path(__file__).with_name("engine_server.py").read_text(encoding="utf-8"))
-NAMES = {"_syllables", "_align", "asr_judge", "cut_after"}
+NAMES = {"_syllables", "_align", "asr_judge", "cut_after", "chain_tail"}
 
 
 def load():
     nodes = [n for n in TREE.body if isinstance(n, ast.FunctionDef) and n.name in NAMES]
     nodes += [n for n in TREE.body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "_VI_SYL"]
-    scope = {"np": np, "re": re}
+    scope = {"np": np, "re": re, "VOXCPM_CHAIN_SEC": 6.0}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), "engine_server", "exec"), scope)
     return scope
 
@@ -70,6 +70,37 @@ class CutTest(unittest.TestCase):
         out = f["cut_after"](wav, sr, 0.98)
         self.assertGreater(len(out) / sr, 1.0)
         self.assertLess(len(out) / sr, 1.1)
+
+
+class ChainTest(unittest.TestCase):
+    """Phase 2: đoạn cuối cụm trước làm prompt cho cụm sau."""
+    SR = 16000
+
+    def setUp(self):
+        self.f = load()
+        # 20 âm tiết, mỗi âm 0.4 s → 8 s; dấu phẩy sau âm thứ 10 (giây 4.0), chấm sau âm 15 (giây 6.0)
+        self.text = "một hai ba bốn năm sáu bảy tám chín mười, một hai ba bốn năm. sáu bảy tám chín mười"
+        self.wav = np.full(int(self.SR * 8.0), 0.3, np.float32)
+        self.wav[int(self.SR * 5.9):int(self.SR * 6.0)] = 0.0   # lặng ngắn sau dấu chấm
+
+    def test_starts_after_punctuation_within_limit(self):
+        hyp = heard(" ".join(self.f["_syllables"](self.text)), step=0.4)
+        cut, words = self.f["chain_tail"](self.wav, self.SR, self.text, hyp)
+        self.assertEqual(words, "một hai ba bốn năm. sáu bảy tám chín mười")   # 4 s ≤ 6 s, sau dấu phẩy
+        self.assertAlmostEqual(cut / self.SR, 4.0, delta=0.26)
+
+    def test_prefers_quiet_frame_and_short_limit(self):
+        hyp = heard(" ".join(self.f["_syllables"](self.text)), step=0.4)
+        cut, words = self.f["chain_tail"](self.wav, self.SR, self.text, hyp, max_sec=3.0)
+        self.assertEqual(words, "sáu bảy tám chín mười")
+        self.assertTrue(5.9 <= cut / self.SR < 6.0)       # cắt đúng quãng lặng
+
+    def test_whole_short_chunk_and_unreliable_cases(self):
+        short = np.full(self.SR * 3, 0.3, np.float32)
+        cut, words = self.f["chain_tail"](short, self.SR, "khổng tử, người thầy.", heard("khổng tử người thầy", 0.7))
+        self.assertEqual((cut, words), (0, "khổng tử, người thầy."))
+        # ASR nghe sai hết → không có chỗ cắt tin cậy
+        self.assertIsNone(self.f["chain_tail"](self.wav, self.SR, self.text, heard("a b c d e", 1.6)))
 
 
 if __name__ == "__main__":

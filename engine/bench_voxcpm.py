@@ -40,7 +40,8 @@ NUMBERS = ["Một", "Hai", "Ba", "Bốn", "Năm", "Sáu", "Bảy", "Tám", "Chí
 
 def suites():
     """Các ca đo. 'main' = bài thật; 'num' = dò lỗi số ở đầu cụm so với giữa câu."""
-    main = {"einstein": EINSTEIN, "khongtu": KHONGTU}
+    # 'dai' = cả hai bài liền nhau: 4 cụm, 3 ranh giới đoạn → đo tông giữ được qua nhiều cụm.
+    main = {"einstein": EINSTEIN, "khongtu": KHONGTU, "dai": EINSTEIN + "\n" + KHONGTU}
     num = {}
     for w in NUMBERS:
         k = w.lower()
@@ -90,10 +91,18 @@ def cmd_gen(a):
     cases = suites()[a.suite]
     if a.only:
         cases = {k: v for k, v in cases.items() if re.search(a.only, k)}
-    runs = a.runs
-    todo = [(c, r) for c in cases for r in range(runs if c in suites()["main"] else a.num_runs)]
+    # Bài thật chạy cả hai chế độ: đơn (mỗi cụm chỉ nghe giọng mẫu) và nối tiếp (tên ca thêm
+    # "_noi": cụm sau nghe đoạn cuối cụm trước, Phase 2). Ca số chỉ 1 cụm nên chỉ chạy một lần.
+    chains = {"off": [False], "on": [True], "both": [False, True]}[a.chain]
+    todo = []
+    for c in cases:
+        if c not in suites()["main"]:
+            todo += [(c, c, r, False) for r in range(a.num_runs)]
+            continue
+        for ch in chains:
+            todo += [(c + ("_noi" if ch else ""), c, r, ch) for r in range(a.long_runs if c == "dai" else a.runs)]
     print(f"[bench] {len(todo)} lần sinh ({len(cases)} ca)", flush=True)
-    for n, (case, run) in enumerate(todo, 1):
+    for n, (case, src, run, ch) in enumerate(todo, 1):
         d = out / "gen" / case
         wav_path = d / f"{run:02d}.wav"
         if wav_path.exists():
@@ -102,7 +111,7 @@ def cmd_gen(a):
         seed = a.seed + run
         torch.manual_seed(seed)
         chunks.clear()
-        req = {"text": cases[case], "custom_id": a.voice, "vox_mode": a.mode, "format": "wav"}
+        req = {"text": cases[src], "custom_id": a.voice, "vox_mode": a.mode, "format": "wav", "chain": ch}
         t = time.time()
         job = {"done": 0, "total": 0, "cancel": False}
         data, ext = E.synthesize(req, job)
@@ -110,10 +119,11 @@ def cmd_gen(a):
         wav_path.write_bytes(data)
         sr = E.MODEL.sample_rate
         meta = {"case": case, "run": run, "seed": seed, "voice": a.voice, "mode": a.mode,
-                "text": cases[case], "gen_seconds": round(dt, 1), "sr": sr, "chunks": [],
+                "text": cases[src], "chain_on": ch, "gen_seconds": round(dt, 1), "sr": sr, "chunks": [],
                 "retries": len(chunks) - job["total"],   # cụm sinh lại (cổng lặng đầu + nghe lại)
                 "asr": job.get("asr", []),                # phán xử của PhoWhisper-small từng lần
-                "asr_cuts": sum(1 for x in job.get("asr", []) if x.get("cut"))}
+                "asr_cuts": sum(1 for x in job.get("asr", []) if x.get("cut")),
+                "chain": job.get("chain", [])}             # đoạn cuối cụm trước dùng làm prompt
         for i, (ctext, cw) in enumerate(chunks):
             sf.write(str(d / f"{run:02d}_chunk{i}.wav"), cw, sr)
             meta["chunks"].append({"text": ctext, "seconds": round(len(cw) / sr, 2)})
@@ -246,7 +256,7 @@ def score_file(E, asr, wav_path, meta):
     # Đệm 0.5 s lặng: file kết thúc sát chữ cuối làm Whisper bịa "unk unk…"/lặp câu ở đuôi.
     padded = np.concatenate([w16, np.zeros(8000, dtype=np.float32)])
     res = asr({"raw": padded, "sampling_rate": 16000}, return_timestamps="word",
-              generate_kwargs={"language": "vi", "task": "transcribe"})
+              generate_kwargs={"language": "vi", "task": "transcribe"}, **({"chunk_length_s": 30} if dur > 28 else {}))
     ref = ref_units(E, meta["text"])
     words = [w for w in res.get("chunks") or []
              if (w.get("text") or "").strip(" .").lower() != "unk"
@@ -299,7 +309,7 @@ def score_file(E, asr, wav_path, meta):
             "asr": res.get("text", "").strip(), "ref_syll": len(ref), "errors": errors,
             "ser": round(n_err / max(1, len(ref)), 4), "sentences": sents, "gaps": gaps,
             "max_gap": max([g["dur"] for g in gaps] or [0.0]), "retries": meta.get("retries", 0),
-            "asr_cuts": meta.get("asr_cuts", 0),
+            "asr_cuts": meta.get("asr_cuts", 0), "chain": meta.get("chain", []),
             "first_word": {"ref": first["w"], "ok": first.get("op") == "ok",
                            "dur": round(first["e"] - first["s"], 2) if "s" in first else None},
             "duration": round(len(wav) / sr, 2), "gen_seconds": meta.get("gen_seconds")}
@@ -355,12 +365,17 @@ def build_report(results, a):
     main = [r for r in results if not r["case"].startswith("num_")]
     if main:
         L += ["## Bài thật", "",
-              "| Ca | Lần | % sạch | SER TB | Lỗi chữ / lần | Lặng dài nhất (s) | Cụm sinh lại / lần | Cắt đuôi thừa / lần | σ tốc độ giữa câu (%) | σ F0 giữa câu (st) | Gen TB (s) |",
-              "|---|---|---|---|---|---|---|---|---|---|---|"]
+              "| Ca | Lần | % sạch | SER TB | Lỗi chữ / lần | Lặng dài nhất (s) | Cụm sinh lại / lần | Cắt đuôi thừa / lần | σ tốc độ giữa câu (%) | σ F0 giữa câu (st) | Nhảy F0 ranh giới đoạn TB / lớn nhất (st) | Nhảy tốc độ ranh giới đoạn TB (%) | Cụm nối tiếp / lần | Gen TB (s) |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
         for case in dict.fromkeys(r["case"] for r in main):
             rs = [r for r in main if r["case"] == case]
-            cv, f0sd = [], []
+            cv, f0sd, jumps, rjumps = [], [], [], []
             for r in rs:
+                ss = [x for x in r["sentences"] if "f0" in x and "rate_speech" in x]
+                for p0, p1 in zip(ss, ss[1:]):   # câu cuối đoạn trước → câu đầu đoạn sau
+                    if p0["sent"].split(".")[0] != p1["sent"].split(".")[0]:
+                        jumps.append(abs(12 * np.log2(p1["f0"] / p0["f0"])))
+                        rjumps.append(abs(p1["rate_speech"] / p0["rate_speech"] - 1) * 100)
                 rates = [s["rate_speech"] for s in r["sentences"] if "rate_speech" in s]
                 f0s = [s["f0"] for s in r["sentences"] if "f0" in s]
                 if len(rates) > 1:
@@ -371,6 +386,9 @@ def build_report(results, a):
                      f"{np.mean([len(r['errors']) for r in rs]):.1f} | {max(r.get('max_gap', 0) for r in rs):.2f} | "
                      f"{np.mean([r.get('retries', 0) for r in rs]):.1f} | {np.mean([r.get('asr_cuts', 0) for r in rs]):.1f} | "
                      f"{np.mean(cv) if cv else float('nan'):.1f} | {np.mean(f0sd) if f0sd else float('nan'):.2f} | "
+                     f"{np.mean(jumps) if jumps else float('nan'):.2f} / {max(jumps) if jumps else float('nan'):.2f} | "
+                     f"{np.mean(rjumps) if rjumps else float('nan'):.1f} | "
+                     f"{np.mean([sum(1 for c in r.get('chain', []) if c.get('sec')) for r in rs]):.1f} | "
                      f"{np.mean([r['gen_seconds'] or 0 for r in rs]):.0f} |")
         L += ["", "### Chi tiết từng lần", ""]
         for r in main:
@@ -379,6 +397,8 @@ def build_report(results, a):
             for s in r["sentences"]:
                 L.append(f"- câu {s['sent']}: {s.get('start', '?')}→{s.get('end', '?')}s, nghỉ trước {s.get('pause_before', '-')}s, "
                          f"{s.get('rate_speech', '?')} âm tiết/s, F0 {s.get('f0', '?')}Hz, biên độ {s.get('f0_range_st', '?')}st, {s.get('rms_db', '?')}dB")
+            for c in r.get("chain", []):
+                L.append(f"  - 🔗 cụm {c['from'] + 1}→{c['from'] + 2}: " + (f"nối {c['sec']}s «{c['text']}»" if c.get("sec") else "không nối (cụm trước chưa sạch / không có chỗ cắt)"))
             for e in r["errors"]:
                 L.append(f"  - ❌ {e['op']} `{e['ref']}`→`{e['hyp']}` @{e['t']}s · …{e['ctx']}…")
             for g in r.get("gaps", []):
@@ -421,6 +441,8 @@ def main():
     g.add_argument("--num-runs", type=int, default=3, help="số lần cho mỗi ca dò số")
     g.add_argument("--seed", type=int, default=1000)
     g.add_argument("--no-asr-check", action="store_true", help="tắt bước nghe lại PhoWhisper-small (để so)")
+    g.add_argument("--chain", default="both", choices=["off", "on", "both"], help="nối ngữ cảnh giữa các cụm (Phase 2)")
+    g.add_argument("--long-runs", type=int, default=4, help="số lần cho bài dài 'dai'")
     s = sub.choices["score"]
     s.add_argument("--asr", default="vinai/PhoWhisper-medium")
     s.add_argument("--rescore", action="store_true")
