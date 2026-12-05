@@ -391,15 +391,13 @@ html,body{overflow-x:clip}   /* clip, không phải hidden: hidden biến body t
 .seg-editor.empty{grid-template-columns:0 minmax(0,1fr);gap:0}
 .seg-gutter{position:relative;align-self:stretch}
 .seg-item{position:absolute;left:0;right:0;height:27px;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);white-space:nowrap}
-.seg-item .seg-n{font-weight:650;color:var(--ink);min-width:30px}
+.seg-item .seg-n{font-weight:650;color:var(--accent);min-width:30px}
 .seg-item .seg-t{font-variant-numeric:tabular-nums;min-width:44px}
 .seg-item .seg-play{border:0;background:var(--accent-soft);color:var(--accent);border-radius:7px;width:26px;height:22px;cursor:pointer;font-size:10px;padding:0;flex:none}
 .seg-item .seg-play:hover{background:var(--accent);color:#fff}
 .seg-item input{width:17px;height:17px;margin:0 0 0 auto;accent-color:#16a34a;cursor:pointer;flex:none}
 .seg-item input:disabled{cursor:default;opacity:.35}
-.seg-item.ok .seg-n{color:#16a34a}
 .seg-item.err .seg-t{color:#e5484d}
-.seg-item.busy .seg-n{color:var(--accent)}
 .seg-item .spin{width:12px;height:12px;border-width:2px}
 #segMeasure{position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;white-space:pre-wrap;overflow-wrap:break-word;box-sizing:border-box}
 #segMeasure .segmk{display:inline-block;width:0;height:1em;vertical-align:top}
@@ -413,6 +411,9 @@ html,body{overflow-x:clip}   /* clip, không phải hidden: hidden biến body t
 .seg-all .name b{color:var(--ink)}
 .seg-all .row{align-items:center}
 #segAllPlayer{width:100%;margin-top:8px}
+.seg-span{position:absolute;right:-6px;width:3px;border-radius:3px;background:var(--accent)}
+.seg-span.err{background:#e5484d}
+.seg-div{position:absolute;left:0;right:-8px;height:1px;background:var(--accent);opacity:.45}
 .seg-item .seg-dl{color:var(--muted);text-decoration:none;font-size:13px;width:18px;text-align:center;flex:none;border-radius:6px}
 .seg-item .seg-dl:hover{color:var(--accent);background:var(--accent-soft)}
 .hlist li.hgroup{display:block;padding:0}
@@ -456,7 +457,7 @@ img,video,audio,svg,canvas{max-width:100%}
     };
   })();
   // Phiên bản của bản web này + phiên bản engine tối thiểu cần (so với /api/version).
-  var WEB_VERSION='1.11.2';
+  var WEB_VERSION='1.11.3';
   var REQUIRED_ENGINE_VERSION='1.10.0';
   function setVerInfo(engineVer){
     var e=document.getElementById('verInfo'); if(!e) return;
@@ -1581,12 +1582,23 @@ function renderGutter(){
   ['fontFamily','fontSize','lineHeight','letterSpacing','paddingTop','paddingRight','paddingBottom','paddingLeft',
    'borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth','borderStyle'].forEach(k=>{ m.style[k] = cs[k]; });
   m.style.borderColor = 'transparent'; m.style.width = ta.offsetWidth+'px';
+  // Mốc đầu + cuối mỗi dòng → biết đoạn chiếm mấy dòng hiển thị (dòng dài tự xuống dòng).
   const text = ta.value; let html = '', last = 0;
-  segs.forEach(s=>{ html += esc(text.slice(last, s.start)) + '<span class="segmk"></span>'; last = s.start; });
+  const mark = (pos, cls)=>{ html += esc(text.slice(last, pos)) + '<span class="'+cls+'"></span>'; last = pos; };
+  segs.forEach(s=>{ const e = text.indexOf('\n', s.start); mark(s.start, 'segmk'); mark(e<0 ? text.length : e, 'segmk segend'); });
   m.innerHTML = html + esc(text.slice(last)) + '\n';
   const lh = parseFloat(cs.lineHeight) || 27;
-  const tops = [...m.querySelectorAll('.segmk')].map(k=>k.offsetTop - ta.scrollTop);
-  g.innerHTML = segs.map((s,i)=>{
+  const tops = [...m.querySelectorAll('.segmk:not(.segend)')].map(k=>k.offsetTop - ta.scrollTop);
+  const bots = [...m.querySelectorAll('.segend')].map(k=>k.offsetTop - ta.scrollTop + lh);
+  // Vạch dọc sát ô nhập = chiều cao đoạn; đường kẻ ngang ngăn các đoạn văn (giữa dòng trống).
+  const deco = segs.map((s,i)=>{
+    const top = tops[i]||0, h = Math.max(lh, (bots[i]||0) - top);
+    const st = s.state==='busy' ? ' busy' : s.state==='err' ? ' err' : s.ok ? ' ok' : s.file ? ' has' : '';
+    let d = '<div class="seg-span'+st+'" style="top:'+(top+3)+'px;height:'+(h-6)+'px"></div>';
+    if(s.name.endsWith('.1')) d += '<div class="seg-div" style="top:'+Math.round(i ? (bots[i-1] + top)/2 : top - 3)+'px"></div>';
+    return d;
+  }).join('');
+  g.innerHTML = deco + segs.map((s,i)=>{
     const playing = segPlaying===i;
     let mid;
     if(s.state==='busy') mid = '<span class="spin"></span><span class="seg-t">đang tạo</span>';
