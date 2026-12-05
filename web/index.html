@@ -290,6 +290,9 @@ body{min-height:100vh}
 .gen-tool{display:inline-flex;align-items:center;gap:9px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:9px 14px;font-weight:600;font-size:13.5px;color:var(--ink);cursor:pointer;box-shadow:var(--shadow);transition:border-color .15s,color .15s;max-width:100%}
 .gen-tool:hover{border-color:var(--accent)}
 .gen-tool .gt-ic{font-size:15px;line-height:1}
+.gen-tool .gt-spin{width:14px;height:14px}
+.gen-tool.loading{border-color:var(--accent);color:var(--accent)}
+.gen-tool.warn{border-color:#e5484d;color:#e5484d}
 .gen-tool .gt-val{white-space:nowrap}
 .gen-tool .gt-caret{color:var(--muted);font-size:11px;transition:transform .2s;margin-left:2px}
 .gen-tool[aria-expanded="true"]{border-color:var(--accent);color:var(--accent)}
@@ -395,7 +398,7 @@ img,video,audio,svg,canvas{max-width:100%}
     };
   })();
   // Phiên bản của bản web này + phiên bản engine tối thiểu cần (so với /api/version).
-  var WEB_VERSION='1.9.23';
+  var WEB_VERSION='1.9.24';
   var REQUIRED_ENGINE_VERSION='1.8.10';
   function setVerInfo(engineVer){
     var e=document.getElementById('verInfo'); if(!e) return;
@@ -714,7 +717,7 @@ img,video,audio,svg,canvas{max-width:100%}
       <button type="button" class="eng-btn" data-eng="voxcpm"><span class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span><span><span class="tt">Nâng cao</span><span class="ss">Nhân bản giọng</span></span></button>
     </div>
     <div class="gen-toolbar">
-      <button type="button" class="gen-tool" id="voicePanelBtn" aria-expanded="false"><span class="gt-ic">🎙</span><span class="gt-val" id="voiceLabel">Chọn giọng đọc</span><span class="gt-caret">▾</span></button>
+      <button type="button" class="gen-tool" id="voicePanelBtn" aria-expanded="false"><span class="gt-ic">🎙</span><span class="spin gt-spin hide" aria-hidden="true"></span><span class="gt-val" id="voiceLabel">Chọn giọng đọc</span><span class="gt-caret">▾</span></button>
       <button type="button" class="gen-tool" id="tunePanelBtn" aria-expanded="false"><span class="gt-ic">⚡</span><span class="gt-val" id="rateLabel">Tốc độ 0%</span><span class="gt-caret">▾</span></button>
       <div class="spacer"></div>
       <div class="sample-row"><select id="sampleSelect" aria-label="Chọn văn bản mẫu"><option value="">Thử một văn bản mẫu…</option></select><button class="btn" id="insertSampleBtn">Chèn mẫu</button></div>
@@ -1558,8 +1561,32 @@ function updateGo(){
   const block = engine==='vieneu' && (!vnReady || (isAdv() && !f5Ready));
   $('#goBtn').disabled = block || !!currentJob;
   show('#sliders', !block); show('#goBtn', true);
-  $('#sliders').closest('details').classList.toggle('hide',block);
+  $('#sliders').closest('details')?.classList.toggle('hide',block);   // layout mới: sliders không còn nằm trong <details>
   if(!currentJob) $('#goBtn').textContent=block?'Chờ mô hình sẵn sàng':'Tạo audio';
+  updateVoiceBtn();
+}
+// Nút "Chọn giọng đọc" trên toolbar báo luôn trạng thái mô hình (đang tải / lỗi / chưa cài),
+// để khi nút Tạo audio bị khoá người dùng thấy ngay chỗ đang chờ mà không phải mở panel.
+function updateVoiceBtn(){
+  const btn = $('#voicePanelBtn'); if(!btn) return;
+  const vis = sel=>{ const el=$(sel); return !!el && !el.classList.contains('hide'); };
+  let state = '', label = '';
+  if(engine==='vieneu' && (!vnReady || (isAdv() && !f5Ready))){
+    if(vis('#f5Busy') || vis('#vnBusy')){
+      state = 'loading';
+      label = ((vis('#f5Busy') ? $('#f5BusyText') : $('#vnBusyText')).textContent || '').trim() || 'Đang tải mô hình…';
+    }else if(vis('#f5Error') || vis('#vnError')){ state = 'warn'; label = 'Mô hình gặp lỗi · bấm để xem'; }
+    else if(vis('#f5Setup') || vis('#vnSetup')){ state = 'warn'; label = 'Chưa cài mô hình · bấm để cài'; }
+    else { state = 'loading'; label = 'Đang kiểm tra mô hình…'; }
+  }
+  window.voiceBtnStatus = label.length > 44 ? label.slice(0, 42)+'…' : label;
+  btn.classList.toggle('loading', state==='loading'); btn.classList.toggle('warn', state==='warn');
+  btn.querySelector('.gt-ic').classList.toggle('hide', state==='loading');
+  btn.querySelector('.gt-spin').classList.toggle('hide', state!=='loading');
+  if(state) $('#voiceLabel').textContent = window.voiceBtnStatus;
+  else if(btn.dataset.state) $('#voiceLabel').textContent = 'Chọn giọng đọc';   // toolbar tự cập nhật tên giọng
+  btn.dataset.state = state;
+  $('#goBtn').title = state ? 'Mô hình chưa sẵn sàng. Xem trạng thái ở nút giọng đọc phía trên.' : '';
 }
 
 async function pollEngine(first){
@@ -1700,6 +1727,7 @@ function renderF5(st){
   show('#f5Box', onF5 && !f5Ready);
   show('#f5Setup', onF5 && !f.installed && !f.installing && !err);
   show('#f5Busy', onF5 && busy); show('#f5Error', onF5 && !!err && !f.installing);
+  updateVoiceBtn();
   show('#vnVoiceUI', !onF5 || f5Ready);
   $('#f5InstallBtn').disabled = !!otherInstalling;
   if(onF5 && !f.installed){
@@ -1727,6 +1755,7 @@ function renderF5(st){
     $('#f5BusyText').textContent = phase1
       ? ('Giai đoạn 1/2 — Cài thư viện GPU (~3 GB): ' + (st.step||('Đang cài '+name+'…')))
       : ('Giai đoạn 2/2 — Tải model giọng (~5 GB): ' + (fe.detail || ('Đang khởi động '+name+'…')));
+    updateVoiceBtn();
     $('#f5BusySub').textContent = phase1
       ? 'Xong bước này sẽ TỰ ĐỘNG chuyển sang Giai đoạn 2 (tải model). Cứ để tool chạy, đừng tắt — không phải bấm lại.'
       : 'Lần đầu tải model về máy (các lần sau mở nhanh). Cứ để tool chạy, đừng tắt.';
@@ -2694,7 +2723,7 @@ document.addEventListener('engine:up', function(){ try{ loadVoices(); loadHistor
         if(s&&s.options&&s.selectedIndex>=0&&s.options[s.selectedIndex]){ var t=s.options[s.selectedIndex].text; if(t&&t.trim()) return t.trim(); }
         return 'Chọn giọng đọc';
       }
-      function updVoice(){ var l=$id('voiceLabel'); if(l){ var t=voiceText(); if(l.textContent!==t) l.textContent=t; } }
+      function updVoice(){ var l=$id('voiceLabel'); if(l){ var t=window.voiceBtnStatus||voiceText(); if(l.textContent!==t) l.textContent=t; } }
       function updRate(){ var l=$id('rateLabel'), r=$id('rate'); if(l&&r) l.textContent='Tốc độ '+r.value+'%'; }
       var rate=$id('rate'); if(rate) rate.addEventListener('input',updRate);
       ['voice','vvoice','engineSelect'].forEach(function(id){ var s=document.getElementById(id); if(s) s.addEventListener('change',function(){updVoice();}); });
