@@ -365,6 +365,18 @@ body{min-height:100vh}
   .topbar-intro b{font-size:14px}
   .topbar-intro span{display:none}
 }
+/* ===== v8: hàng đếm ký tự + Tạo audio nằm TRÊN ô nhập; ô nhập cao theo nội dung (tối thiểu
+   200px), dài quá màn hình thì cuộn trong ô — không còn kéo giãn lấp khoảng trống ===== */
+.editor-meta{margin:0 0 14px!important}
+.editor-card .create-actions{margin:0 0 4px;gap:0}
+.editor-card .create-actions .msg:not(:empty){margin:8px 0}
+.editor-card .create-actions .result{margin:6px 0 10px}
+#text{min-height:200px!important;max-height:max(200px,calc(100vh - 380px));overflow-y:auto!important}
+@media(min-width:901px){
+  #createView{overflow-x:hidden;overflow-y:auto}
+  .editor-card{flex:0 0 auto}
+  .editor-card .text-highlight-wrap{flex:0 0 auto;min-height:0}
+}
 /* Chống tràn ngang gây scroll ngang */
 img,video,audio,svg,canvas{max-width:100%}
 </style>
@@ -398,7 +410,7 @@ img,video,audio,svg,canvas{max-width:100%}
     };
   })();
   // Phiên bản của bản web này + phiên bản engine tối thiểu cần (so với /api/version).
-  var WEB_VERSION='1.9.24';
+  var WEB_VERSION='1.9.25';
   var REQUIRED_ENGINE_VERSION='1.8.10';
   function setVerInfo(engineVer){
     var e=document.getElementById('verInfo'); if(!e) return;
@@ -857,18 +869,6 @@ img,video,audio,svg,canvas{max-width:100%}
       </section>
       <div id="workspaceDivider" class="workspace-divider" role="separator" aria-label="Chỉnh độ rộng cột tùy chọn" aria-orientation="vertical" aria-controls="workspace" aria-valuemin="28" aria-valuemax="68" aria-valuenow="46" tabindex="0" title="Kéo để đổi độ rộng · nhấp đúp để đặt lại · phím ← → để điều chỉnh"></div>
       <section class="card editor-card" aria-label="Nội dung cần tạo">
-        <div class="text-highlight-wrap"><div id="textHighlights" aria-hidden="true"></div><textarea id="text" aria-label="Nội dung cần đọc" placeholder="Viết một câu chuyện, bản tin hoặc bất cứ điều gì bạn muốn kể…"></textarea></div><div id="emotionLegend" class="emotion-legend" aria-label="Chú giải màu biểu cảm"></div>
-        <details class="disclosure" style="margin:14px 0 18px;border-top:0;padding-top:0;border-bottom:1px solid var(--line);padding-bottom:14px">
-          <summary>Thẻ biểu cảm</summary>
-          <div class="row emotion-tools-actions" style="margin:10px 0 6px"><select id="emotionCue" aria-label="Chọn thẻ biểu cảm"></select><button class="btn" id="insertEmotionBtn">Chèn thẻ</button><button class="btn hide" id="setupEmotionsBtn">Thiết lập cảm xúc</button><button class="btn ghost help-link" data-help="emotion">ⓘ Cách hoạt động</button></div>
-          <div class="sub" id="emotionHint" style="font-size:12px"></div>
-        </details>
-        <details class="disclosure" id="lexBox" style="margin:-4px 0 18px;border-top:0;padding-top:0;border-bottom:1px solid var(--line);padding-bottom:14px">
-          <summary>Cách đọc tên riêng <span class="sub" id="lexCount" style="display:inline"></span></summary>
-          <p class="sub" style="font-size:12px;margin:8px 0">Tên nước ngoài, viết tắt… được đổi thành cách đọc bạn nhập trước khi tạo audio, nên lần nào cũng đọc giống nhau. Nội dung bạn viết không bị sửa. Không phân biệt hoa/thường; riêng chữ viết tắt toàn chữ hoa (GPS) chỉ khớp đúng chữ hoa.</p>
-          <div id="lexRows"></div>
-          <div class="row" style="margin-top:8px"><button class="btn" id="lexAdd">+ Thêm tên</button><button class="btn ghost" id="lexSample">Thêm vài ví dụ</button></div>
-        </details>
         <div class="editor-meta">
           <span id="count">0 ký tự · 0 từ</span>
           <span id="shortcutHint">⌘ / Ctrl + Enter để tạo</span>
@@ -891,6 +891,18 @@ img,video,audio,svg,canvas{max-width:100%}
           </div>
         </div>
         </div>
+        <div class="text-highlight-wrap"><div id="textHighlights" aria-hidden="true"></div><textarea id="text" aria-label="Nội dung cần đọc" placeholder="Viết một câu chuyện, bản tin hoặc bất cứ điều gì bạn muốn kể…"></textarea></div><div id="emotionLegend" class="emotion-legend" aria-label="Chú giải màu biểu cảm"></div>
+        <details class="disclosure" style="margin:14px 0 18px;border-top:0;padding-top:0;border-bottom:1px solid var(--line);padding-bottom:14px">
+          <summary>Thẻ biểu cảm</summary>
+          <div class="row emotion-tools-actions" style="margin:10px 0 6px"><select id="emotionCue" aria-label="Chọn thẻ biểu cảm"></select><button class="btn" id="insertEmotionBtn">Chèn thẻ</button><button class="btn hide" id="setupEmotionsBtn">Thiết lập cảm xúc</button><button class="btn ghost help-link" data-help="emotion">ⓘ Cách hoạt động</button></div>
+          <div class="sub" id="emotionHint" style="font-size:12px"></div>
+        </details>
+        <details class="disclosure" id="lexBox" style="margin:-4px 0 18px;border-top:0;padding-top:0;border-bottom:1px solid var(--line);padding-bottom:14px">
+          <summary>Cách đọc tên riêng <span class="sub" id="lexCount" style="display:inline"></span></summary>
+          <p class="sub" style="font-size:12px;margin:8px 0">Tên nước ngoài, viết tắt… được đổi thành cách đọc bạn nhập trước khi tạo audio, nên lần nào cũng đọc giống nhau. Nội dung bạn viết không bị sửa. Không phân biệt hoa/thường; riêng chữ viết tắt toàn chữ hoa (GPS) chỉ khớp đúng chữ hoa.</p>
+          <div id="lexRows"></div>
+          <div class="row" style="margin-top:8px"><button class="btn" id="lexAdd">+ Thêm tên</button><button class="btn ghost" id="lexSample">Thêm vài ví dụ</button></div>
+        </details>
       </section>
     </div>
   </div>
@@ -1331,7 +1343,13 @@ $('#insertEmotionBtn').onclick=()=>{
 ta.value = store.get('text','');
 function updCount(){ const t=ta.value; const w=t.trim()?t.trim().split(/\s+/).length:0;
   $('#count').textContent = t.length.toLocaleString('vi-VN')+' ký tự · '+w.toLocaleString('vi-VN')+' từ'; }
-let saveT; ta.oninput = ()=>{ syncCueRanges(); updCount(); clearTimeout(saveT); saveT=setTimeout(()=>store.set('text',ta.value),400); };
+function autoGrow(){
+  ta.style.setProperty('height','auto','important');
+  ta.style.setProperty('height',(ta.scrollHeight+2)+'px','important');
+}
+window.addEventListener('resize', autoGrow);
+requestAnimationFrame(autoGrow);
+let saveT; ta.oninput = ()=>{ autoGrow(); syncCueRanges(); updCount(); clearTimeout(saveT); saveT=setTimeout(()=>store.set('text',ta.value),400); };
 updCount();
 $('#clearBtn').onclick = ()=>{ ta.value=''; ta.oninput(); ta.focus(); };
 $('#loadBtn').onclick = ()=> $('#fileIn').click();
