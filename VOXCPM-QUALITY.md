@@ -533,3 +533,21 @@ Bộ đo `bench_voxcpm.py`, ASR PhoWhisper-medium, seed 1000+. Có 76 lần sinh
 6. **Sắc thái (lỗi 1) chưa đổi**: F0 nhảy 2.3–3.1 st ở ranh giới đoạn (Einstein #2, #3, #6). Dòng tiêu đề Khổng Tử #4 trầm/nhỏ (135 Hz, −26.5 dB). Cần Phase 2 (nối ngữ cảnh giữa các cụm).
 7. Lỗi 4 (khựng dài) không còn: lặng dài nhất ≤ 0.62 s.
 
+### 6.4 Đo lại: engine v1.8.9 (Phase 2 nối ngữ cảnh + đệm lặng cho ASR), cùng seed
+
+| Ca | SER | Nhảy F0 ranh giới đoạn TB / max (st) | Nhảy tốc độ ranh giới (%) | Sinh lại / lần | Gen TB |
+|---|---|---|---|---|---|
+| Einstein đơn → nối | 7.8% → 7.6% | 1.57 / 2.60 → **0.61 / 1.10** | 4.2 → 5.8 | 0.1 → 0.1 | 52 → 52 s |
+| Khổng Tử đơn → nối | 1.9% → 1.9% | 2.78 / 6.25 → 2.63 / 4.75 | 20.5 → 18.5 | 0.6 → 0.6 | 50 → 50 s |
+| Dài (4 cụm) ×4 đơn → nối | 5.6% → 4.9% | 2.55 / 5.30 → **0.85 / 1.80** | 9.6 → 8.6 | 0.8 → 0.0 | 93 → 94 s |
+
+1. **Lỗi 1 (đổi tông giữa đoạn): nối ngữ cảnh giảm nhảy F0 ở ranh giới đoạn ~60–67%**, không thêm lỗi chữ, không tốn thêm thời gian. Không thấy model đọc lại lời của prompt (không có `ins` ở đầu cụm nối).
+2. Khổng Tử gần như không đổi vì ranh giới duy nhất là **dòng tiêu đề → thân bài**: tiêu đề vốn đọc ngữ điệu khác, và là cụm đầu (không có gì để nối).
+3. Tốc độ ở ranh giới không đổi rõ (dao động 5–9%, trong mức tự nhiên).
+4. **Chữ đầu cụm (số)**: medium chấm đúng 54/60 (v1.8.7: 58/60, dao động mẫu). Small báo "đầu sai" giảm 22 → 13/60 cụm, tổng lượt sinh 80 cho 60 cụm. Chữ small nghe được cho thấy báo đúng là chính: "bà" cho "ba", "nam" cho "năm", "vốn", "mốt".
+   - 3/6 lỗi còn lại: **cả 3 lần sinh đều sai** ("năm" ×2, "ba" ×1). Model sai có hệ thống khi chữ đầu là chữ đầu tiên của cả bài (cụm đầu, không có gì để nối).
+   - 3/6: small nghe đúng, medium chấm sai ("chín"→"chính"/"chi chín"); chưa rõ bên nào đúng.
+5. "lễ"→"lẽ" (≈7/8) và "còn"→"con" vẫn lặp ở mọi chế độ; cần nghe tai.
+
+**Việc tiếp theo:** cụm đầu bài vẫn "vào lạnh" (không có ngữ cảnh). Hướng: cho cụm đầu nối tiếp từ chính giọng mẫu (lời mẫu tự lấy bằng ASR khi giọng chưa có `ref_text`), giống cơ chế đã sửa ranh giới đoạn.
+
