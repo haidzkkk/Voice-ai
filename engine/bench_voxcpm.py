@@ -68,11 +68,13 @@ def cmd_gen(a):
 
     E.ARGS = argparse.Namespace(model="voxcpm", data=a.engine_dir, voices_dir=a.voices_dir,
                                 force_cpu=False, token="", port=0, no_watch=True)
+    E.VOXCPM_ASR = "0" if a.no_asr_check else E.VOXCPM_ASR
     t0 = time.time()
     E.load_model()
     if E.STATE["state"] != "ready":
         sys.exit("Không nạp được VoxCPM: " + E.STATE.get("error", ""))
-    print(f"[bench] model ready sau {time.time() - t0:.0f}s, device={E.STATE['device']}", flush=True)
+    print(f"[bench] model ready sau {time.time() - t0:.0f}s, device={E.STATE['device']}, "
+          f"nghe lại: {'bật' if E.ASR['pipe'] is not None else 'tắt ' + E.ASR['error'][:80]}", flush=True)
 
     # Ghi lại từng cụm thô mà model trả về (trước trim/ghép) để soi lỗi đầu/cuối cụm.
     chunks = []
@@ -109,7 +111,9 @@ def cmd_gen(a):
         sr = E.MODEL.sample_rate
         meta = {"case": case, "run": run, "seed": seed, "voice": a.voice, "mode": a.mode,
                 "text": cases[case], "gen_seconds": round(dt, 1), "sr": sr, "chunks": [],
-                "retries": len(chunks) - job["total"]}   # cụm sinh lại do cổng lặng đầu
+                "retries": len(chunks) - job["total"],   # cụm sinh lại (cổng lặng đầu + nghe lại)
+                "asr": job.get("asr", []),                # phán xử của PhoWhisper-small từng lần
+                "asr_cuts": sum(1 for x in job.get("asr", []) if x.get("cut"))}
         for i, (ctext, cw) in enumerate(chunks):
             sf.write(str(d / f"{run:02d}_chunk{i}.wav"), cw, sr)
             meta["chunks"].append({"text": ctext, "seconds": round(len(cw) / sr, 2)})
@@ -295,6 +299,7 @@ def score_file(E, asr, wav_path, meta):
             "asr": res.get("text", "").strip(), "ref_syll": len(ref), "errors": errors,
             "ser": round(n_err / max(1, len(ref)), 4), "sentences": sents, "gaps": gaps,
             "max_gap": max([g["dur"] for g in gaps] or [0.0]), "retries": meta.get("retries", 0),
+            "asr_cuts": meta.get("asr_cuts", 0),
             "first_word": {"ref": first["w"], "ok": first.get("op") == "ok",
                            "dur": round(first["e"] - first["s"], 2) if "s" in first else None},
             "duration": round(len(wav) / sr, 2), "gen_seconds": meta.get("gen_seconds")}
@@ -350,8 +355,8 @@ def build_report(results, a):
     main = [r for r in results if not r["case"].startswith("num_")]
     if main:
         L += ["## Bài thật", "",
-              "| Ca | Lần | % sạch | SER TB | Lỗi chữ / lần | Lặng dài nhất (s) | Cụm sinh lại / lần | σ tốc độ giữa câu (%) | σ F0 giữa câu (st) | Gen TB (s) |",
-              "|---|---|---|---|---|---|---|---|---|---|"]
+              "| Ca | Lần | % sạch | SER TB | Lỗi chữ / lần | Lặng dài nhất (s) | Cụm sinh lại / lần | Cắt đuôi thừa / lần | σ tốc độ giữa câu (%) | σ F0 giữa câu (st) | Gen TB (s) |",
+              "|---|---|---|---|---|---|---|---|---|---|---|"]
         for case in dict.fromkeys(r["case"] for r in main):
             rs = [r for r in main if r["case"] == case]
             cv, f0sd = [], []
@@ -364,13 +369,13 @@ def build_report(results, a):
                     f0sd.append(np.std(12 * np.log2(np.array(f0s) / np.median(f0s))))
             L.append(f"| {case} | {len(rs)} | {np.mean([is_clean(r) for r in rs]):.0%} | {np.mean([r['ser'] for r in rs]):.1%} | "
                      f"{np.mean([len(r['errors']) for r in rs]):.1f} | {max(r.get('max_gap', 0) for r in rs):.2f} | "
-                     f"{np.mean([r.get('retries', 0) for r in rs]):.1f} | "
+                     f"{np.mean([r.get('retries', 0) for r in rs]):.1f} | {np.mean([r.get('asr_cuts', 0) for r in rs]):.1f} | "
                      f"{np.mean(cv) if cv else float('nan'):.1f} | {np.mean(f0sd) if f0sd else float('nan'):.2f} | "
                      f"{np.mean([r['gen_seconds'] or 0 for r in rs]):.0f} |")
         L += ["", "### Chi tiết từng lần", ""]
         for r in main:
             L.append(f"**{r['case']} #{r['run']}** (seed {r['seed']}, {r['duration']}s) — SER {r['ser']:.1%}"
-                     f", lặng dài nhất {r.get('max_gap', '?')}s, sinh lại {r.get('retries', 0)} cụm")
+                     f", lặng dài nhất {r.get('max_gap', '?')}s, sinh lại {r.get('retries', 0)} cụm, cắt đuôi {r.get('asr_cuts', 0)}")
             for s in r["sentences"]:
                 L.append(f"- câu {s['sent']}: {s.get('start', '?')}→{s.get('end', '?')}s, nghỉ trước {s.get('pause_before', '-')}s, "
                          f"{s.get('rate_speech', '?')} âm tiết/s, F0 {s.get('f0', '?')}Hz, biên độ {s.get('f0_range_st', '?')}st, {s.get('rms_db', '?')}dB")
@@ -415,6 +420,7 @@ def main():
     g.add_argument("--runs", type=int, default=8, help="số lần cho mỗi bài thật")
     g.add_argument("--num-runs", type=int, default=3, help="số lần cho mỗi ca dò số")
     g.add_argument("--seed", type=int, default=1000)
+    g.add_argument("--no-asr-check", action="store_true", help="tắt bước nghe lại PhoWhisper-small (để so)")
     s = sub.choices["score"]
     s.add_argument("--asr", default="vinai/PhoWhisper-medium")
     s.add_argument("--rescore", action="store_true")

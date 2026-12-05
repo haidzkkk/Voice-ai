@@ -91,6 +91,13 @@ VOXCPM_ONSET_RETRY = max(0, int(os.environ.get("GIONGAI_VOXCPM_ONSET_RETRY") or 
 # VOXCPM_TAIL_KEEP giây sau điểm hết tiếng rõ, rồi fade-out — cắt sát quá làm chữ cuối
 # gắt/méo ("hạ"→"hạng"), để dài thì lọt hơi thở lí nhí model lấp cuối.
 VOXCPM_TAIL_KEEP = 0.15
+# Nghe lại từng cụm bằng PhoWhisper-small (~1 GB, tải lúc khởi động lần đầu) rồi cắt chữ
+# thừa ở đuôi / sinh lại cụm sai chữ đầu, có chuỗi tiếng lạ, mất chữ cuối (lỗi ngẫu nhiên
+# không nhận ra được bằng năng lượng hay độ dài — VOXCPM-QUALITY.md 6.2). Mặc định chỉ bật
+# trên GPU NVIDIA (trên Mac nghe lại cụm 20 s mất ~20 s); GIONGAI_VOXCPM_ASR=1 bật mọi nơi,
+# =0 tắt hẳn. Số lần sinh lại tối đa mỗi cụm: GIONGAI_VOXCPM_ASR_RETRY.
+VOXCPM_ASR = (os.environ.get("GIONGAI_VOXCPM_ASR") or "auto").strip().lower()
+VOXCPM_ASR_RETRY = max(0, int(os.environ.get("GIONGAI_VOXCPM_ASR_RETRY") or 2))
 # Khoảng NGHỈ (giây) chèn giữa hai ĐOẠN VĂN (ranh giới "para", tức người dùng
 # tách bằng dòng trống) khi VoxCPM nối các đoạn — để nghỉ như hết đoạn thay vì
 # đọc dính liền. Trong cùng một đoạn vẫn nối liền mạch (crossfade). Chỉnh qua
@@ -917,6 +924,8 @@ def load_model():
         elif ARGS.model == "voxcpm":
             m = VoxCPMModel()
             MODEL, backend, device = m, "voxcpm", m.device_name
+            if VOXCPM_ASR == "1" or (VOXCPM_ASR == "auto" and m.device == "cuda"):
+                asr_load(m.device)
         else:
             raise ValueError("mô hình không hợp lệ: " + ARGS.model)
         STATE.update(state="ready", backend=backend, device=device, detail="", error="")
@@ -1418,6 +1427,183 @@ def prep_voxcpm_ref(path, tmp_files, pad=True, tail=0.0):
         return path
 
 
+# ------------------------------------------------ nghe lại bằng ASR (Phase 3) ---
+
+ASR_REPO = "vinai/PhoWhisper-small"
+ASR_FILES = ["config.json", "generation_config.json", "preprocessor_config.json", "tokenizer.json",
+             "tokenizer_config.json", "vocab.json", "merges.txt", "normalizer.json",
+             "added_tokens.json", "special_tokens_map.json", "pytorch_model.bin"]
+ASR = {"pipe": None, "error": ""}
+# Âm tiết tiếng Việt (phụ âm đầu? + nguyên âm + phụ âm cuối?). Chữ không khớp (tên ngoại,
+# chữ viết tắt "g p s") thì model đọc kiểu nào cũng có thể đúng → không tính lỗi ở đó.
+_VI_SYL = re.compile(r"^(ngh|ng|nh|ch|gh|gi|kh|ph|th|tr|qu|[bcdđghklmnpqrstvx])?"
+                     r"[aàáảãạăằắẳẵặâầấẩẫậeèéẻẽẹêềếểễệiìíỉĩịoòóỏõọôồốổỗộơờớởỡợuùúủũụưừứửữựyỳýỷỹỵ]{1,3}"
+                     r"(ch|ng|nh|[cmnpt])?$")
+
+
+def asr_load(device):
+    """Tải (lần đầu) và nạp PhoWhisper-small. Lỗi thì chỉ tắt bước nghe lại, không chặn engine."""
+    try:
+        dest = Path(ARGS.data) / "models" / "phowhisper-small"
+        for i, name in enumerate(ASR_FILES):
+            STATE["detail"] = f"Đang tải bộ nghe lại PhoWhisper ({i + 1}/{len(ASR_FILES)} file, ~1 GB, chỉ lần đầu)…"
+            hf_download_direct(ASR_REPO, name, dest / name, optional=name == "added_tokens.json")
+        STATE.pop("download", None)
+        STATE["detail"] = "Đang nạp bộ nghe lại PhoWhisper…"
+        import torch
+        from transformers import pipeline
+        dtype = torch.float16 if device == "cuda" else torch.float32
+        ASR["pipe"] = pipeline("automatic-speech-recognition", model=str(dest), device=device, torch_dtype=dtype)
+        STATE["asr"] = "ready"
+        log("PhoWhisper-small sẵn sàng trên", device)
+    except Exception as e:
+        STATE.pop("download", None)
+        STATE["asr"] = "error: " + str(e)[:200]
+        ASR.update(pipe=None, error=str(e))
+        log("không dùng được PhoWhisper, bỏ qua bước nghe lại:", e)
+
+
+def _syllables(text):
+    return re.findall(r"\w+", re.sub(r"\([^)]*\)", " ", (text or "").lower()))
+
+
+def _align(ref, hyp):
+    """Levenshtein theo âm tiết → [(op, ref_idx, hyp_idx)], op ∈ ok/sub/del/ins."""
+    n, m = len(ref), len(hyp)
+    D = [[0] * (m + 1) for _ in range(n + 1)]
+    for i in range(n + 1):
+        D[i][0] = i
+    for j in range(m + 1):
+        D[0][j] = j
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            D[i][j] = min(D[i - 1][j - 1] + (ref[i - 1] != hyp[j - 1]), D[i - 1][j] + 1, D[i][j - 1] + 1)
+    ops, i, j = [], n, m
+    while i > 0 or j > 0:
+        if i > 0 and j > 0 and D[i][j] == D[i - 1][j - 1] + (ref[i - 1] != hyp[j - 1]):
+            ops.append(("ok" if ref[i - 1] == hyp[j - 1] else "sub", i - 1, j - 1))
+            i, j = i - 1, j - 1
+        elif i > 0 and D[i][j] == D[i - 1][j] + 1:
+            ops.append(("del", i - 1, None))
+            i -= 1
+        else:
+            ops.append(("ins", None, j - 1))
+            j -= 1
+    return ops[::-1]
+
+
+def asr_words(wav, sr, n_ref=None):
+    """PhoWhisper nghe một cụm → [(âm tiết, bắt đầu, kết thúc)] theo giây. n_ref (số âm
+    tiết mong đợi) giới hạn số token sinh ra: Whisper lặp vô tận trên cụm ngắn thì chậm
+    gấp chục lần (cụm 2.5 s mất 2 phút)."""
+    import librosa
+    w16 = librosa.resample(wav, orig_sr=sr, target_sr=16000) if sr != 16000 else wav
+    dur = len(w16) / 16000
+    # Đệm 0.5 s lặng: audio dừng sát chữ cuối làm Whisper bịa "unk"/lặp câu ở đuôi.
+    padded = np.concatenate([w16, np.zeros(8000, dtype=np.float32)]).astype(np.float32)
+    kw = {"chunk_length_s": 30} if dur > 28 else {}
+    gk = {"language": "vi", "task": "transcribe"}
+    if n_ref and not kw:
+        gk["max_new_tokens"] = min(440, 4 * n_ref + 24)
+    res = ASR["pipe"]({"raw": padded, "sampling_rate": 16000}, return_timestamps="word",
+                      generate_kwargs=gk, **kw)
+    out = []
+    for w in res.get("chunks") or []:
+        t = (w.get("text") or "").strip()
+        s0, e0 = (w.get("timestamp") or (None, None))[:2]
+        if not t or s0 is None or s0 >= dur or t.strip(" .").lower() == "unk":
+            continue
+        e0 = e0 if e0 is not None else s0 + 0.2
+        ss = _syllables(normalize_vi(t))
+        step = (e0 - s0) / max(1, len(ss))
+        out += [(x, s0 + k * step, s0 + (k + 1) * step) for k, x in enumerate(ss)]
+    return out
+
+
+def asr_judge(ref, hyp):
+    """So âm tiết mong đợi với âm tiết nghe được. Lỗi dính tới chữ không phải tiếng Việt
+    bỏ qua. Trả: head (sai/thừa ở chữ đầu), lost_tail (mất chữ cuối), run (chuỗi chữ lạ
+    chen giữa dài nhất), body (lỗi lẻ khác), tail_cut (giây nên cắt nếu thừa chữ sau chữ
+    cuối, hoặc None), cost (để chọn bản tốt nhất)."""
+    ops = _align(ref, [h[0] for h in hyp])
+    vi = [bool(_VI_SYL.match(r)) for r in ref]
+    n = len(ref)
+    r = {"head": 0, "lost_tail": 0, "run": 0, "body": 0, "tail_cut": None, "extra": 0}
+    prev, run, last_end = -1, 0, None
+    for op, ri, hi in ops:
+        if ri is not None:
+            prev = ri
+            run = 0
+        if op in ("ok", "sub") and ri == n - 1:
+            last_end = hyp[hi][2]
+        if op == "ok":
+            continue
+        near = [k for k in (prev, prev + 1) if 0 <= k < n] if ri is None else [ri]
+        if not all(vi[k] for k in near):
+            continue                                   # tên ngoại/viết tắt: không tính
+        if op == "ins" and prev == n - 1:
+            r["extra"] += 1                            # thừa sau chữ cuối
+        elif ri == 0 or (op == "ins" and prev < 0):
+            r["head"] += 1
+        elif op == "del" and ri >= n - 2:
+            r["lost_tail"] += 1
+        elif op == "ins":
+            run += 1
+            r["run"] = max(r["run"], run)
+        else:
+            r["body"] += 1
+    if r["extra"] and last_end is not None:
+        r["tail_cut"] = last_end
+    r["cost"] = 3 * r["head"] + 3 * r["lost_tail"] + 2 * r["run"] + r["body"] + (r["extra"] if r["tail_cut"] is None else 0)
+    nvi = max(1, sum(vi))
+    r["bad"] = bool(r["head"] or r["lost_tail"] or r["run"] >= 2 or r["body"] >= max(3, 0.08 * nvi)
+                    or (r["extra"] and r["tail_cut"] is None))
+    return r
+
+
+def cut_after(wav, sr, t):
+    """Cắt bỏ phần sau thời điểm t (cuối chữ cuối theo ASR): tìm quãng lặng ≥ 60 ms
+    đầu tiên trong 0.6 s quanh đó để không xén chữ; không có thì cắt ở t + 0.15 s."""
+    win = max(1, int(sr * 0.01))
+    n = wav.shape[0] // win
+    rms = np.sqrt(np.mean(wav[: n * win].reshape(-1, win) ** 2, axis=1))
+    thr = max(0.003, float(rms.max()) * 0.03)
+    k0, k1 = max(0, int((t - 0.05) / 0.01)), min(n, int((t + 0.6) / 0.01))
+    quiet = 0
+    for k in range(k0, k1):
+        quiet = quiet + 1 if rms[k] < thr else 0
+        if quiet >= 6:
+            return wav[: (k - quiet + 4) * win]
+    return wav[: min(wav.shape[0], int((t + 0.15) * sr))]
+
+
+def asr_checked(gen, wav, text, sr, job, idx):
+    """Nghe lại cụm vừa sinh; cắt chữ thừa ở đuôi; sai thì sinh lại (gen()), giữ bản ít lỗi nhất."""
+    ref = _syllables(text)
+    best = None
+    for attempt in range(VOXCPM_ASR_RETRY + 1):
+        if attempt:
+            if job.get("cancel"):
+                break
+            with MODEL_LOCK:
+                wav = gen()
+        with MODEL_LOCK:
+            hyp = asr_words(wav, sr, len(ref))
+        j = asr_judge(ref, hyp)
+        if j["tail_cut"] is not None:
+            wav = cut_after(wav, sr, j["tail_cut"])
+        job.setdefault("asr", []).append({"chunk": idx, "try": attempt, **{k: v for k, v in j.items() if k != "tail_cut"},
+                                         "cut": j["tail_cut"] is not None})
+        if j["tail_cut"] is not None or j["bad"]:
+            log(f"cụm {idx + 1} lần {attempt + 1}: đầu {j['head']}, mất cuối {j['lost_tail']}, chuỗi lạ {j['run']}, "
+                f"lẻ {j['body']}, thừa cuối {j['extra']}{' (đã cắt)' if j['tail_cut'] is not None else ''}")
+        if best is None or j["cost"] < best[0]:
+            best = (j["cost"], wav)
+        if not j["bad"]:
+            break
+    return best[1]
+
+
 def synthesize(req, job):
     text = (req.get("text") or "").strip()
     if not text:
@@ -1485,6 +1671,9 @@ def synthesize(req, job):
                     if lead > best_lead:
                         best, best_lead = wav, lead
                 wav = best
+            if ARGS.model != "vieneu" and ASR["pipe"] is not None and req.get("asr_check", True):
+                wav = asr_checked(lambda: run(g, tag), np.asarray(wav, dtype=np.float32).reshape(-1),
+                                  normalize_vi(g), sr, job, i)
             seg = np.asarray(wav, dtype=np.float32).reshape(-1)
             if ARGS.model == "vieneu":
                 parts.append(seg)

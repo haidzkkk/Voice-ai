@@ -411,6 +411,16 @@ Nếu nghe kém hơn, tắt bằng `GIONGAI_VOXCPM_REFPROMPT=0` hoặc xoá lờ
 | Cắt đuôi mềm: giữ âm tắt dần tới 3% đỉnh, tối đa 0.15 s sau điểm hết tiếng rõ, fade-out 30 ms. Thay cho cắt sát ở 8% + 40 ms | chữ cuối cụm gắt/méo | `trim_tail_soft` |
 | Bộ đo: quãng lặng đo bằng năng lượng; đệm 0.5 s cho ASR và lọc `unk`/từ ảo ở đuôi; ghi số cụm sinh lại | đo đúng hơn | `bench_voxcpm.py` |
 
+**engine v1.8.7 (2026-12-05)**, Phase 3: nghe lại từng cụm bằng PhoWhisper-small:
+
+| Việc | Chi tiết |
+|---|---|
+| Tải và nạp | `asr_load`: tải `vinai/PhoWhisper-small` (~970 MB) vào `engine/models/phowhisper-small` lúc khởi động, sau VoxCPM (có thanh tiến độ). Lỗi tải thì chỉ tắt bước nghe lại. Mặc định chỉ bật trên CUDA (`GIONGAI_VOXCPM_ASR=auto/1/0`). |
+| Nghe | `asr_words`: đệm 0.5 s, bỏ `unk` và từ nằm trong phần đệm. Giới hạn `max_new_tokens = 4×số âm tiết + 24`, vì không giới hạn thì Whisper lặp trên cụm ngắn, mất 2 phút cho 2.5 s audio. |
+| Phân xử | `asr_judge` căn Levenshtein theo âm tiết. Bỏ qua lỗi dính tên ngoại hoặc viết tắt (không khớp mẫu âm tiết tiếng Việt `_VI_SYL`). **Sinh lại** khi: sai hoặc thừa ở chữ đầu; mất 1 trong 2 chữ cuối; ≥ 2 chữ lạ liền nhau chen giữa; hoặc ≥ max(3, 8%) lỗi lẻ. **Cắt** (không sinh lại) khi chỉ thừa chữ sau chữ cuối: `cut_after` tìm quãng lặng ≥ 60 ms trong 0.6 s sau chữ cuối. |
+| Sinh lại | `asr_checked`: tối đa `GIONGAI_VOXCPM_ASR_RETRY` = 2 lần, giữ bản có `cost` thấp nhất. Chạy sau cổng lặng đầu. Request có thể tắt bằng `asr_check: false`. |
+| Bộ đo | ghi `asr` (phán xử từng lần), `asr_cuts`; cờ `--no-asr-check` để so. Chấm điểm vẫn dùng PhoWhisper-**medium**, khác model dùng trong vòng sinh, nên đánh giá độc lập. |
+
 ## 5b. Ghi chú môi trường đo (2026-12-05)
 
 - Bench: `engine/bench_voxcpm.py` (`gen` → `score`). Dữ liệu app thật ở `~/GiongAI` (engine, voices).
