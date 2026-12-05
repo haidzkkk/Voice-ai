@@ -457,7 +457,7 @@ img,video,audio,svg,canvas{max-width:100%}
     };
   })();
   // Phiên bản của bản web này + phiên bản engine tối thiểu cần (so với /api/version).
-  var WEB_VERSION='1.11.3';
+  var WEB_VERSION='1.11.4';
   var REQUIRED_ENGINE_VERSION='1.10.0';
   function setVerInfo(engineVer){
     var e=document.getElementById('verInfo'); if(!e) return;
@@ -1094,6 +1094,7 @@ img,video,audio,svg,canvas{max-width:100%}
 /* ---- Nút nâng cấp VIP nổi bật ---- */
 .upgrade-btn{display:flex;flex-direction:column;align-items:center;gap:1px;border:0;color:#fff;font-weight:800;background:linear-gradient(100deg,#7c3aed,#a855f7,#ec4899,#f59e0b);background-size:220% 100%;box-shadow:0 8px 22px rgba(124,58,237,.34);animation:upShine 5s linear infinite}
 .upgrade-btn:hover{filter:brightness(1.05)}
+.upgrade-btn[hidden]{display:none}   /* display:flex ở trên đè thuộc tính hidden → VIP vĩnh viễn vẫn thấy nút */
 .upgrade-btn.sale{animation:upShine 3s linear infinite,upPulse 1.5s ease-in-out infinite}
 @keyframes upShine{to{background-position:220% 0}}
 @keyframes upPulse{0%,100%{box-shadow:0 8px 22px rgba(236,72,153,.4)}50%{box-shadow:0 10px 34px rgba(236,72,153,.72)}}
@@ -1130,14 +1131,15 @@ img,video,audio,svg,canvas{max-width:100%}
     <p class="sub" id="vipIntro">Mở khoá toàn bộ tính năng — chọn gói phù hợp:</p>
     <div class="plan-grid">
       <button type="button" class="plan-card is-pop" data-plan="month">
-        <span class="pc-badge">Phổ biến</span>
-        <span class="pc-name">VIP 1 THÁNG</span>
+        <span class="pc-badge" id="mpBadge">Phổ biến</span>
+        <span class="pc-name" id="mpName">VIP 1 THÁNG</span>
         <ul class="pc-feats">
           <li>Không giới hạn ký tự</li>
           <li>Mở khoá toàn bộ giọng</li>
           <li>Nhân bản giọng (clone)</li>
         </ul>
-        <div class="pc-price"><b>39.000đ</b><span>/ tháng</span></div>
+        <div class="pc-price"><b>39.000đ</b><span id="mpUnit">/ tháng</span></div>
+        <p class="pc-sub hide" id="mpExtend"></p>
         <span class="pc-btn" id="mpBtn">Chọn gói</span>
       </button>
       <button type="button" class="plan-card is-best" data-plan="lifetime">
@@ -2818,7 +2820,7 @@ document.addEventListener('engine:up', function(){ try{ loadVoices(); loadHistor
     } else {
       if(badge) badge.classList.add('hide');
       var avPg=$id('avPlan'); if(avPg) avPg.classList.add('hide');
-      if(up) up.hidden=true;
+      if(up) up.hidden=false;   // khách vẫn thấy nút; chọn gói sẽ yêu cầu đăng nhập
       if(caret) caret.classList.add('hide');
       nm.textContent='Khách'; av.style.backgroundImage=''; av.textContent='K';
       sb.textContent=cloudOn?'Ấn để đăng nhập':'Chưa kết nối tài khoản';
@@ -2945,6 +2947,16 @@ document.addEventListener('engine:up', function(){ try{ loadVoices(); loadHistor
     if(orderUnsub){orderUnsub();orderUnsub=null;} payPending=null; payDone=false; vipMsg('');
     var monthVip = isVipNow(A.doc) && !(A.doc&&A.doc.isVip===true);
     var mb=$id('mpBtn'); if(mb) mb.textContent = monthVip ? 'Gia hạn thêm 1 tháng' : 'Chọn gói';
+    // VIP tháng đang còn hạn: thẻ 1 tháng = cộng thêm 30 ngày vào hạn hiện tại (giống webhook thanh toán).
+    var mn=$id('mpName'), mu=$id('mpUnit'), mbg=$id('mpBadge'), me=$id('mpExtend');
+    if(mn) mn.textContent = monthVip ? '+1 THÁNG NỮA' : 'VIP 1 THÁNG';
+    if(mu) mu.textContent = monthVip ? '/ thêm 1 tháng' : '/ tháng';
+    if(mbg) mbg.textContent = monthVip ? 'Gia hạn' : 'Phổ biến';
+    var vt=$id('vipTitle'); if(vt) vt.textContent = monthVip ? 'Gia hạn VIP' : 'Nâng cấp VIP';
+    if(me){
+      me.classList.toggle('hide', !monthVip);
+      if(monthVip){ var cur=Math.max(Date.now(), payVipMs(A.doc)); me.textContent='Hạn hiện tại '+fmtDate(cur)+' → '+fmtDate(cur+30*86400000); }
+    }
     var intro=$id('vipIntro'); if(intro) intro.textContent = monthVip ? 'Bạn đang là VIP tháng — gia hạn thêm hoặc nâng lên trọn đời:' : 'Mở khoá toàn bộ tính năng — chọn gói phù hợp:';
     updateLifeCard();
   }
