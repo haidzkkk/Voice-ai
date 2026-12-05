@@ -457,7 +457,7 @@ img,video,audio,svg,canvas{max-width:100%}
     };
   })();
   // Phiên bản của bản web này + phiên bản engine tối thiểu cần (so với /api/version).
-  var WEB_VERSION='1.11.4';
+  var WEB_VERSION='1.12.0';
   var REQUIRED_ENGINE_VERSION='1.10.0';
   function setVerInfo(engineVer){
     var e=document.getElementById('verInfo'); if(!e) return;
@@ -917,6 +917,11 @@ img,video,audio,svg,canvas{max-width:100%}
         <label class="check" style="margin:4px 0 10px"><input type="checkbox" id="leadOn"> Thêm khoảng lặng ở đầu đoạn 1.1</label>
         <div class="row" style="align-items:center"><input class="inp" id="leadSec" type="number" min="0" max="10" step="0.5" style="width:90px" aria-label="Số giây lặng"><span class="sub">giây</span></div>
         <p class="sub" style="margin:10px 0 0">Khoảng lặng chèn thẳng vào file đoạn đầu (1.1) của group, nên file cả bài cũng bắt đầu bằng nó. Áp dụng cho các lần tạo đoạn 1.1 sau khi đổi.</p>
+        <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line)">
+          <label class="fl" for="chainMax">Nối giọng từ đoạn trước (Nâng cao)</label>
+          <div class="row" style="align-items:center"><span class="sub">Tối đa</span><input class="inp" id="chainMax" type="number" min="0" max="10" step="1" style="width:76px"><span class="sub">đoạn liên tiếp</span></div>
+          <p class="sub" style="margin:8px 0 0">Mỗi lần nối, đoạn sau nhại theo audio đoạn trước nên lỗi cộng dồn (giọng ồm/vang dần về cuối). Quá số này thì đoạn kế bám lại giọng mẫu gốc. 0 = không nối.</p>
+        </div>
       </section>
       <section class="card tune-card hide" id="tunePanel" aria-label="Tùy chỉnh giọng đọc">
         <div class="section-heading"><h2>Tùy chỉnh giọng đọc</h2><div class="spacer"></div><button type="button" class="btn ghost" id="tunePanelClose" aria-label="Đóng">✕</button></div>
@@ -1508,7 +1513,7 @@ function groupSlug(first){
 }
 function saveSegs(){
   segSaved = segSaved.filter(x=>x.g!==segG)
-    .concat(segs.filter(s=>s.file).map(s=>({g:segG, key:s.send, file:s.file, dur:s.dur, ok:s.ok, v:s.v||0})))
+    .concat(segs.filter(s=>s.file).map(s=>({g:segG, key:s.send, file:s.file, dur:s.dur, ok:s.ok, v:s.v||0, depth:s.depth})))
     .slice(-1500);
   store.set('segs', segSaved); store.set('segOrphans', segOrphans); store.set('segAll', segAllMap);
 }
@@ -1520,7 +1525,7 @@ function segRefresh(){
   const pool = segSaved.filter(x=>x.g===segG).concat(segOrphans.filter(x=>x.g===segG));
   segs = parsed.map(s=>{
     const k = pool.findIndex(x=>x.key===s.send), prev = k>=0 ? pool.splice(k,1)[0] : null;
-    return {...s, file: prev?.file||'', dur: prev?.dur||0, ok: !!prev?.ok, v: prev?.v||0, state: ''};
+    return {...s, file: prev?.file||'', dur: prev?.dur||0, ok: !!prev?.ok, v: prev?.v||0, depth: prev?.depth, state: ''};
   });
   // Dòng đã sửa/xoá của group này: giữ để Ctrl+Z khôi phục được, xoá file khi tạo lần sau.
   segOrphans = segOrphans.filter(x=>x.g!==segG).concat(pool.filter(x=>x.file)).slice(-300);
@@ -1572,6 +1577,8 @@ $('#leadOn').checked = store.get('leadOn', true);
 $('#leadSec').value = store.get('leadSec', 2);
 $('#leadOn').onchange = ()=>store.set('leadOn', $('#leadOn').checked);
 $('#leadSec').onchange = ()=>{ const v = Math.min(10, Math.max(0, parseFloat($('#leadSec').value)||0)); $('#leadSec').value = v; store.set('leadSec', v); };
+$('#chainMax').value = store.get('chainMax', 1);
+$('#chainMax').onchange = ()=>{ const v = Math.min(10, Math.max(0, Math.round(+$('#chainMax').value||0))); $('#chainMax').value = v; store.set('chainMax', v); };
 function leadSecs(){ return store.get('leadOn', true) ? Math.min(10, Math.max(0, +store.get('leadSec', 2)||0)) : 0; }
 function fmtSec(x){ x = Math.max(0, Math.round(x||0)); return x>=60 ? Math.floor(x/60)+':'+String(x%60).padStart(2,'0') : x+'s'; }
 function renderGutter(){
@@ -1609,7 +1616,7 @@ function renderGutter(){
       + '<a class="seg-dl" href="'+fileURL(s.file, true)+'" title="Tải đoạn '+s.name+'" aria-label="Tải đoạn '+s.name+'">⤓</a>';
     else mid = '<span class="seg-t idle">'+(s.state==='queued'?'chờ':s.state==='err'?'lỗi':'')+'</span>';
     const cls = 'seg-item'+(s.ok?' ok':'')+(s.state?' '+s.state:'');
-    return '<div class="'+cls+'" style="top:'+(tops[i]||0)+'px;height:'+lh+'px" title="'+esc(s.state==='err'&&s.err ? s.err : s.file ? s.file.split('/').pop() : 'Đoạn '+s.name)+'">'
+    return '<div class="'+cls+'" style="top:'+(tops[i]||0)+'px;height:'+lh+'px" title="'+esc(s.state==='err'&&s.err ? s.err : s.file ? s.file.split('/').pop() + (s.depth>0 ? ' · nối giọng từ đoạn trước' : s.depth===0 ? ' · bám giọng mẫu' : '') : 'Đoạn '+s.name)+'">'
       + '<span class="seg-n">'+s.name+'</span>'+mid
       + '<input type="checkbox" data-segok="'+i+'"'+(s.ok?' checked':'')+(s.file&&!segRun?'':' disabled')
       + ' title="Đã ưng: lần Tạo audio sau sẽ bỏ qua đoạn này" aria-label="Đoạn '+s.name+' đã ưng"></div>';
@@ -1688,12 +1695,15 @@ async function runSegments(base, chain){
     const s = segs[i]; s.state = 'busy'; renderGutter();
     setMsg('Đang tạo đoạn '+s.name+' ('+(done+1)+'/'+todo.length+')…');
     const body = {...base, text: applyLexicon(segText(s)), label: s.name, group: segs[0].line, lead: i===0 ? leadSecs() : 0};
-    const prev = segs[i-1];
-    if(chain && prev && prev.file){ body.chain_file = prev.file; body.chain_text = applyLexicon(segText(prev)); }
+    // depth = số lần nối liên tiếp tính tới đoạn này (0 = bám giọng mẫu). Không rõ (audio từ bản cũ) → coi như đã sâu, không nối.
+    const prev = segs[i-1], maxD = store.get('chainMax', 1);
+    const pd = typeof prev?.depth==='number' ? prev.depth : Infinity;
+    const chained = !!(chain && prev && prev.file && pd + 1 <= maxD);
+    if(chained){ body.chain_file = prev.file; body.chain_text = applyLexicon(segText(prev)); }
     try{
       const file = await runJob(body, f=>bar((done+f)/todo.length));
       const old = s.file;
-      s.file = file; s.ok = false; s.state = ''; s.v = Date.now(); s.dur = await audioDur(file); made++;
+      s.file = file; s.ok = false; s.state = ''; s.v = Date.now(); s.depth = chained ? pd + 1 : 0; s.dur = await audioDur(file); made++;
       if(old && old!==file) fetch('/api/delete?name='+encodeURIComponent(old),{method:'POST'}).catch(()=>{});
       if(window.GiongAIAccount) window.GiongAIAccount.logGen(file);
     }catch(e){
