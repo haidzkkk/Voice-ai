@@ -399,7 +399,21 @@ html,body{overflow-x:hidden}
 #segMeasure{position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;white-space:pre-wrap;overflow-wrap:break-word;box-sizing:border-box}
 #segMeasure .segmk{display:inline-block;width:0;height:1em;vertical-align:top}
 #text[readonly]{opacity:.6;cursor:not-allowed}
-@media(max-width:600px){.seg-editor{grid-template-columns:112px minmax(0,1fr)}.seg-item .seg-t{min-width:0}.seg-item .seg-t.idle{display:none}}
+.seg-head{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px;align-items:end;margin:0 0 6px;font-size:12px;color:var(--muted)}
+.seg-head .seg-head-n{font-weight:650;letter-spacing:.04em}
+.seg-head .seg-head-g{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.seg-head .seg-head-g b{color:var(--ink);font-size:13px}
+.seg-all{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 0 158px;font-size:13px;color:var(--muted)}
+.seg-all .seg-t{font-variant-numeric:tabular-nums}
+.seg-all .spacer{flex:1}
+.hlist li.hgroup{display:block;padding:0}
+.hgroup summary{display:flex;align-items:center;gap:10px;padding:8px 4px;cursor:pointer;list-style:none}
+.hgroup summary::-webkit-details-marker{display:none}
+.hgroup summary .caret{color:var(--muted);font-size:11px;transition:transform .15s}
+.hgroup details[open] summary .caret{transform:rotate(90deg)}
+.hgroup ul{list-style:none;margin:0 0 6px;padding:0 0 0 26px;border-left:2px solid var(--line);margin-left:10px}
+.hgroup ul li{border-bottom:0;padding:5px 4px}
+@media(max-width:600px){.seg-head{grid-template-columns:112px minmax(0,1fr)}.seg-all{margin-left:0}.seg-editor{grid-template-columns:112px minmax(0,1fr)}.seg-item .seg-t{min-width:0}.seg-item .seg-t.idle{display:none}}
 /* Chống tràn ngang gây scroll ngang */
 img,video,audio,svg,canvas{max-width:100%}
 </style>
@@ -433,8 +447,8 @@ img,video,audio,svg,canvas{max-width:100%}
     };
   })();
   // Phiên bản của bản web này + phiên bản engine tối thiểu cần (so với /api/version).
-  var WEB_VERSION='1.10.0';
-  var REQUIRED_ENGINE_VERSION='1.9.0';
+  var WEB_VERSION='1.11.0';
+  var REQUIRED_ENGINE_VERSION='1.10.0';
   function setVerInfo(engineVer){
     var e=document.getElementById('verInfo'); if(!e) return;
     e.textContent='Web v'+WEB_VERSION+' · Server local '+(engineVer?('v'+engineVer):'chưa nối');
@@ -603,7 +617,7 @@ img,video,audio,svg,canvas{max-width:100%}
     </div>
   </div>
   <div id="engineUpdate" class="hide" style="margin:0 0 14px;padding:10px 14px;border-radius:12px;border:1px solid var(--accent);background:var(--accent-soft);color:var(--ink);display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-    <span style="flex:1;min-width:200px">Có bản server local mới hơn (bạn đang dùng <b id="engineUpdateVer">?</b>, cần <b>1.9.0</b>). Tải về để dùng tính năng mới nhất.</span>
+    <span style="flex:1;min-width:200px">Có bản server local mới hơn (bạn đang dùng <b id="engineUpdateVer">?</b>, cần <b>1.10.0</b>). Tải về để dùng tính năng mới nhất.</span>
     <a class="btn" href="https://raw.githubusercontent.com/haidzkkk/Voice-ai/main/dist/GiongAI.exe" download>Cập nhật server local</a>
   </div>
   <div id="webUpdate" class="hide" style="margin:0 0 14px;padding:10px 14px;border-radius:12px;border:1px solid var(--accent);background:var(--accent-soft);color:var(--ink);display:flex;gap:10px;align-items:center;flex-wrap:wrap">
@@ -745,6 +759,9 @@ img,video,audio,svg,canvas{max-width:100%}
     <p class="wizard-note">Khi di chuyển: model/cache, audio, giọng và nghe thử được sao chép sang root mới; bản cũ được giữ nguyên. Riêng môi trường Python/thư viện AI cần <b>cài lại</b> tại nơi mới (dung lượng lớn, không chuyển được). Không tắt app hoặc rút ổ trong lúc chuyển. Bỏ chọn nếu chỉ muốn đổi đường dẫn mà không chép dữ liệu.</p>
     <div id="storageMoveProgress" class="hide"><progress id="storageMoveBar" max="100" style="width:100%"></progress><p class="sub" id="storageMoveText" style="overflow-wrap:anywhere" aria-live="polite"></p></div>
     <div class="row"><button class="btn primary compact" id="storageSave">Lưu &amp; áp dụng</button><button class="btn" id="storageReload">Tải lại</button></div><div class="msg" id="storageMessage" aria-live="polite"></div><div class="sub" id="storageActive" style="white-space:pre-wrap;overflow-wrap:anywhere"></div>
+    <div class="section-heading" style="margin-top:30px"><h2>Tạo theo từng đoạn</h2></div>
+    <p class="sub">Mỗi văn bản là một group (folder riêng, tên lấy từ dòng đầu). Khoảng lặng chèn thẳng vào file đoạn đầu (1.1), nên file cả bài cũng bắt đầu bằng khoảng lặng này. Áp dụng cho các lần tạo đoạn 1.1 sau khi đổi.</p>
+    <div class="row" style="align-items:center;margin-top:10px"><label class="check" style="margin:0"><input type="checkbox" id="leadOn"> Thêm khoảng lặng ở đầu đoạn 1.1</label><input class="inp" id="leadSec" type="number" min="0" max="10" step="0.5" style="width:90px" aria-label="Số giây lặng"><span class="sub">giây</span></div>
     <div class="section-heading" style="margin-top:30px"><h2>Giao diện</h2></div>
     <p class="sub">Chọn nền sáng, tối, hoặc để theo hệ điều hành.</p>
     <div class="theme-tog" role="group" aria-label="Giao diện sáng tối">
@@ -923,7 +940,8 @@ img,video,audio,svg,canvas{max-width:100%}
           </div>
         </div>
         </div>
-        <div class="seg-editor empty" id="segEditor"><div class="seg-gutter" id="segGutter" aria-label="Các đoạn audio"></div><div class="text-highlight-wrap"><div id="textHighlights" aria-hidden="true"></div><div id="segMeasure" aria-hidden="true"></div><textarea id="text" aria-label="Nội dung cần đọc" placeholder="Viết một câu chuyện, bản tin hoặc bất cứ điều gì bạn muốn kể…"></textarea></div></div><div id="emotionLegend" class="emotion-legend" aria-label="Chú giải màu biểu cảm"></div>
+        <div class="seg-head hide" id="segHead"><span class="seg-head-n">ĐOẠN</span><span class="seg-head-g" id="segGroup"></span></div>
+        <div class="seg-editor empty" id="segEditor"><div class="seg-gutter" id="segGutter" aria-label="Các đoạn audio"></div><div class="text-highlight-wrap"><div id="textHighlights" aria-hidden="true"></div><div id="segMeasure" aria-hidden="true"></div><textarea id="text" aria-label="Nội dung cần đọc" placeholder="Viết một câu chuyện, bản tin hoặc bất cứ điều gì bạn muốn kể…"></textarea></div></div><div class="seg-all hide" id="segAll"><button class="btn" id="segAllPlay">▶ Đọc tất cả</button><span class="seg-t" id="segAllTime"></span><span class="sub" id="segAllNote"></span><span class="spacer"></span><a class="btn ghost" id="segAllDl" href="#">⤓ Tải cả bài</a></div><div id="emotionLegend" class="emotion-legend" aria-label="Chú giải màu biểu cảm"></div>
         <details class="disclosure" style="margin:14px 0 18px;border-top:0;padding-top:0;border-bottom:1px solid var(--line);padding-bottom:14px">
           <summary>Thẻ biểu cảm</summary>
           <div class="row emotion-tools-actions" style="margin:10px 0 6px"><select id="emotionCue" aria-label="Chọn thẻ biểu cảm"></select><button class="btn" id="insertEmotionBtn">Chèn thẻ</button><button class="btn hide" id="setupEmotionsBtn">Thiết lập cảm xúc</button><button class="btn ghost help-link" data-help="emotion">ⓘ Cách hoạt động</button></div>
@@ -1437,9 +1455,12 @@ renderLexicon();
 // Mỗi dòng có chữ = 1 đoạn, tên "đoạn văn.dòng" (đoạn văn ngăn bằng dòng trống). Audio từng
 // đoạn để riêng; tick "ưng" thì lần Tạo audio sau bỏ qua đoạn đó. Ghép với dòng theo nội dung:
 // sửa chữ một dòng → mất audio + tick của dòng đó (file cũ bị xoá ở lần tạo kế tiếp).
+// Group = chữ dòng đầu: server lưu vào folder riêng "<group>/<số đoạn>_<group>.mp3" và
+// file ghép cả bài "<group>/all_<group>.mp3". Đổi dòng đầu = group mới (group cũ giữ nguyên).
 const SEG_STYLE = /\[(vui|buon|gian|haohung|thitham|kechuyen|macdinh)\]/gi;
-let segs = [], segRun = null, segPlaying = -1;
-let segSaved = store.get('segs', []), segOrphans = store.get('segOrphans', []);
+let segs = [], segRun = null, segPlaying = -1, segG = '';   // segPlaying = -2: đang đọc cả bài
+let segSaved = store.get('segs', []).filter(x=>x.g), segOrphans = store.get('segOrphans', []).filter(x=>x.g);
+let segAllMap = store.get('segAll', {});   // group → {file, dur, sig} của file ghép gần nhất
 const segAudio = new Audio();
 function parseSegments(text){
   const out = []; let para = 0, line = 0, gap = true, desc = '', style = '', pos = 0;
@@ -1462,24 +1483,82 @@ function parseSegments(text){
 }
 // Thẻ {mô tả}/[cảm xúc] chỉ VoxCPM hiểu → chỉ mang sang dòng sau khi đang dùng Nâng cao (VoxCPM).
 function segText(s){ return (engine==='vieneu' && vmodel==='voxcpm' ? s.prefix : '') + s.line; }
+// Tên folder group — giống slugFor/groupSlug bên server (6 từ đầu, bỏ ký tự cấm, ≤ 40 ký tự).
+function groupSlug(first){
+  let w = first.replace(/\{[^{}]*\}|\[[^\]]*\]/g,' ').trim().split(/\s+/).slice(0,6).join('_');
+  w = w.replace(/[<>:"\/\\|?*\x00-\x1f]+/g,'').replace(/^[._ ]+|[._ ]+$/g,'');
+  w = [...w].slice(0,40).join('');
+  return w || 'audio';
+}
 function saveSegs(){
-  segSaved = segs.filter(s=>s.file).map(s=>({key:s.send, file:s.file, dur:s.dur, ok:s.ok}));
-  store.set('segs', segSaved); store.set('segOrphans', segOrphans);
+  segSaved = segSaved.filter(x=>x.g!==segG)
+    .concat(segs.filter(s=>s.file).map(s=>({g:segG, key:s.send, file:s.file, dur:s.dur, ok:s.ok, v:s.v||0})))
+    .slice(-1500);
+  store.set('segs', segSaved); store.set('segOrphans', segOrphans); store.set('segAll', segAllMap);
 }
 function segRefresh(){
   if(segRun) return;
-  const pool = segSaved.concat(segOrphans);
-  segs = parseSegments(ta.value).map(s=>{
+  const parsed = parseSegments(ta.value);
+  segG = parsed.length ? groupSlug(parsed[0].line) : '';
+  // Chỉ ghép audio của cùng group; group khác giữ nguyên (quay lại văn bản cũ thì hiện lại).
+  const pool = segSaved.filter(x=>x.g===segG).concat(segOrphans.filter(x=>x.g===segG));
+  segs = parsed.map(s=>{
     const k = pool.findIndex(x=>x.key===s.send), prev = k>=0 ? pool.splice(k,1)[0] : null;
-    return {...s, file: prev?.file||'', dur: prev?.dur||0, ok: !!prev?.ok, state: ''};
+    return {...s, file: prev?.file||'', dur: prev?.dur||0, ok: !!prev?.ok, v: prev?.v||0, state: ''};
   });
-  segOrphans = pool.filter(x=>x.file).slice(-200);   // giữ để Ctrl+Z khôi phục được, xoá file khi tạo lần sau
+  // Dòng đã sửa/xoá của group này: giữ để Ctrl+Z khôi phục được, xoá file khi tạo lần sau.
+  segOrphans = segOrphans.filter(x=>x.g!==segG).concat(pool.filter(x=>x.file)).slice(-300);
   saveSegs(); renderGutter();
 }
+function segSig(){ return segs.filter(s=>s.file).map(s=>s.file+'@'+(s.v||0)).join('|'); }
+function renderAllBar(){
+  const have = segs.filter(s=>s.file), cur = segAllMap[segG];
+  $('#segHead').classList.toggle('hide', !segs.length);
+  $('#segGroup').innerHTML = segs.length ? '📁 Group: <b>'+esc(segG.replace(/_/g,' '))+'</b>' : '';
+  $('#segGroup').title = segs.length ? 'Thư mục audio: '+segG+'/' : '';
+  $('#segAll').classList.toggle('hide', !have.length);
+  if(!have.length) return;
+  const fresh = cur && cur.sig===segSig(), playing = segPlaying===-2;
+  $('#segAllPlay').textContent = playing ? '❚❚ Dừng' : '▶ Đọc tất cả';
+  $('#segAllPlay').disabled = !!segRun;
+  $('#segAllTime').textContent = playing ? fmtSec(segAudio.currentTime)+'/'+fmtSec(cur?.dur) : (fresh ? fmtSec(cur.dur) : '');
+  const miss = segs.length - have.length;
+  $('#segAllNote').textContent = miss ? '(thiếu '+miss+' đoạn chưa có audio)' : '';
+  $('#segAllDl').classList.toggle('hide', !fresh);
+  if(fresh){ $('#segAllDl').href = fileURL(cur.file, true); $('#segAllDl').title = cur.file; }
+}
+// Ghép các đoạn đã có audio thành file cả bài: nghỉ 0.5 s giữa dòng, 1 s giữa đoạn văn.
+async function segMerge(){
+  const have = segs.filter(s=>s.file);
+  if(!have.length) return null;
+  const gaps = have.map((s,k)=>k===0 ? 0 : (s.name.split('.')[0]===have[k-1].name.split('.')[0] ? 0.5 : 1));
+  const r = await fetch('/api/merge',{method:'POST',headers:{'Content-Type':'application/json'}, body:JSON.stringify({files: have.map(s=>s.file), gaps})});
+  if(!r.ok) throw new Error((await r.text()).trim() || 'không ghép được');
+  const d = await r.json();
+  if(!d.file) throw new Error('server local cũ chưa hỗ trợ ghép — hãy cập nhật server');
+  segAllMap[segG] = {file: d.file, dur: d.dur, sig: segSig()}; saveSegs(); renderAllBar();
+  return segAllMap[segG];
+}
+$('#segAllPlay').onclick = async ()=>{
+  if(segPlaying===-2){ segAudio.pause(); segPlaying = -1; renderGutter(); return; }
+  let cur = segAllMap[segG];
+  try{ if(!cur || cur.sig!==segSig()){ setMsg('Đang ghép cả bài…'); cur = await segMerge(); setMsg(''); } }
+  catch(e){ setMsg('Không ghép được cả bài: '+e.message, true); return; }
+  if(!cur) return;
+  segAudio.src = fileURL(cur.file); segPlaying = -2;
+  segAudio.play().catch(()=>{ segPlaying = -1; renderGutter(); });
+  renderGutter();
+};
+$('#leadOn').checked = store.get('leadOn', true);
+$('#leadSec').value = store.get('leadSec', 2);
+$('#leadOn').onchange = ()=>store.set('leadOn', $('#leadOn').checked);
+$('#leadSec').onchange = ()=>{ const v = Math.min(10, Math.max(0, parseFloat($('#leadSec').value)||0)); $('#leadSec').value = v; store.set('leadSec', v); };
+function leadSecs(){ return store.get('leadOn', true) ? Math.min(10, Math.max(0, +store.get('leadSec', 2)||0)) : 0; }
 function fmtSec(x){ x = Math.max(0, Math.round(x||0)); return x>=60 ? Math.floor(x/60)+':'+String(x%60).padStart(2,'0') : x+'s'; }
 function renderGutter(){
   const ed = $('#segEditor'), g = $('#segGutter'), m = $('#segMeasure');
   if(ed.classList.contains('empty') === !!segs.length){ ed.classList.toggle('empty', !segs.length); autoGrow(); }   // cột trái làm ô hẹp lại → tính lại chiều cao
+  renderAllBar();
   if(!segs.length){ g.innerHTML = ''; return; }
   // Đo vị trí dòng: bản sao ô nhập (cùng font, padding, bề rộng) có mốc ở đầu mỗi đoạn.
   const cs = getComputedStyle(ta);
@@ -1499,7 +1578,7 @@ function renderGutter(){
       + '<span class="seg-t">'+(playing ? fmtSec(segAudio.currentTime)+'/'+fmtSec(s.dur) : fmtSec(s.dur))+'</span>';
     else mid = '<span class="seg-t idle">'+(s.state==='queued'?'chờ':s.state==='err'?'lỗi':'')+'</span>';
     const cls = 'seg-item'+(s.ok?' ok':'')+(s.state?' '+s.state:'');
-    return '<div class="'+cls+'" style="top:'+(tops[i]||0)+'px;height:'+lh+'px"'+(s.state==='err'&&s.err?' title="'+esc(s.err)+'"':'')+'>'
+    return '<div class="'+cls+'" style="top:'+(tops[i]||0)+'px;height:'+lh+'px" title="'+esc(s.state==='err'&&s.err ? s.err : s.file ? s.file.split('/').pop() : 'Đoạn '+s.name)+'">'
       + '<span class="seg-n">'+s.name+'</span>'+mid
       + '<input type="checkbox" data-segok="'+i+'"'+(s.ok?' checked':'')+(s.file&&!segRun?'':' disabled')
       + ' title="Đã ưng: lần Tạo audio sau sẽ bỏ qua đoạn này" aria-label="Đoạn '+s.name+' đã ưng"></div>';
@@ -1518,11 +1597,12 @@ $('#segGutter').addEventListener('change', ev=>{
   segs[+c.dataset.segok].ok = c.checked; saveSegs(); renderGutter();
 });
 segAudio.addEventListener('timeupdate', ()=>{
+  if(segPlaying===-2){ renderAllBar(); return; }
   const t = $('#segGutter').querySelectorAll('.seg-item')[segPlaying]?.querySelector('.seg-t');
   if(t && segs[segPlaying]) t.textContent = fmtSec(segAudio.currentTime)+'/'+fmtSec(segs[segPlaying].dur);
 });
 segAudio.addEventListener('ended', ()=>{ segPlaying = -1; renderGutter(); });
-segAudio.addEventListener('error', ()=>{ if(segPlaying>=0){ setMsg('Không phát được audio đoạn '+segs[segPlaying].name+' (file đã bị xoá hoặc server local chưa bật).', true); segPlaying = -1; renderGutter(); } });
+segAudio.addEventListener('error', ()=>{ if(segPlaying===-2){ setMsg('Không phát được file cả bài (server local chưa bật?).', true); segPlaying = -1; renderGutter(); } if(segPlaying>=0){ setMsg('Không phát được audio đoạn '+segs[segPlaying].name+' (file đã bị xoá hoặc server local chưa bật).', true); segPlaying = -1; renderGutter(); } });
 function audioDur(name){
   return new Promise(ok=>{ const a = new Audio(); a.preload = 'metadata';
     a.onloadedmetadata = ()=>ok(isFinite(a.duration) ? a.duration : 0); a.onerror = ()=>ok(0); a.src = fileURL(name); });
@@ -1549,10 +1629,23 @@ async function runSegments(base, chain){
   segRefresh();
   const todo = segs.map((s,i)=>i).filter(i=>!segs[i].ok);
   if(!todo.length){ setMsg('Tất cả đoạn đều đã tick ưng. Bỏ tick đoạn nào muốn tạo lại.'); return; }
-  // File của các dòng đã sửa/xoá: không còn dùng → xoá khỏi thư mục kết quả.
-  segOrphans.forEach(o=>fetch('/api/delete?name='+encodeURIComponent(o.file),{method:'POST'}).catch(()=>{}));
-  segOrphans = []; saveSegs();
   segRun = {cancel:false}; segLock(true); setBusy(true);
+  // File của các dòng đã sửa/xoá trong group này: không còn dùng → xoá khỏi folder group.
+  await Promise.all(segOrphans.filter(o=>o.g===segG).map(o=>fetch('/api/delete?name='+encodeURIComponent(o.file),{method:'POST'}).catch(()=>{})));
+  segOrphans = segOrphans.filter(o=>o.g!==segG); saveSegs();
+  // Chèn/xoá dòng làm số đoạn dịch đi → đổi tên file cũ cho khớp (tránh đoạn mới ghi đè lên).
+  const pairs = [];
+  segs.forEach(s=>{
+    const m = s.file && s.file.match(/^([^/]+)\/[^_/]+_(.+)$/);
+    if(m && s.file !== m[1]+'/'+s.name+'_'+m[2]) pairs.push({from: s.file, to: m[1]+'/'+s.name+'_'+m[2], s});
+  });
+  if(pairs.length){
+    try{
+      const r = await fetch('/api/rename',{method:'POST',headers:{'Content-Type':'application/json'}, body:JSON.stringify({pairs: pairs.map(p=>({from:p.from, to:p.to}))})});
+      if(r.ok) pairs.forEach(p=>{ p.s.file = p.to; p.s.v = Date.now(); });
+    }catch(e){}
+    saveSegs();
+  }
   $('#result').style.display = 'none';
   if(segPlaying>=0){ segAudio.pause(); segPlaying = -1; }
   todo.forEach(i=>{ segs[i].state = 'queued'; segs[i].err = ''; });
@@ -1563,13 +1656,13 @@ async function runSegments(base, chain){
     if(segRun.cancel) break;
     const s = segs[i]; s.state = 'busy'; renderGutter();
     setMsg('Đang tạo đoạn '+s.name+' ('+(done+1)+'/'+todo.length+')…');
-    const body = {...base, text: applyLexicon(segText(s)), label: s.name};
+    const body = {...base, text: applyLexicon(segText(s)), label: s.name, group: segs[0].line, lead: i===0 ? leadSecs() : 0};
     const prev = segs[i-1];
     if(chain && prev && prev.file){ body.chain_file = prev.file; body.chain_text = applyLexicon(segText(prev)); }
     try{
       const file = await runJob(body, f=>bar((done+f)/todo.length));
       const old = s.file;
-      s.file = file; s.ok = false; s.state = ''; s.dur = await audioDur(file); made++;
+      s.file = file; s.ok = false; s.state = ''; s.v = Date.now(); s.dur = await audioDur(file); made++;
       if(old && old!==file) fetch('/api/delete?name='+encodeURIComponent(old),{method:'POST'}).catch(()=>{});
       if(window.GiongAIAccount) window.GiongAIAccount.logGen(file);
     }catch(e){
@@ -1581,9 +1674,14 @@ async function runSegments(base, chain){
   todo.forEach(i=>{ if(segs[i].state==='queued' || segs[i].state==='busy') segs[i].state = ''; });
   const canceled = segRun.cancel;
   segRun = null; segLock(false); setBusy(false); updateGo(); renderGutter();
-  if(made){ loadHistory(); if(window.GiongAIAccount) window.GiongAIAccount.record(); }
-  if(failed) setMsg('Xong '+made+' đoạn, lỗi '+failed+' đoạn (rê chuột vào chữ "lỗi" để xem). Bấm Tạo audio để thử lại các đoạn chưa tick.', true);
-  else setMsg((canceled?'Đã hủy. ':'')+'Xong '+made+' đoạn. Nghe thử ở cột bên trái, tick ✓ đoạn đã ưng; bấm Tạo audio lại để làm lại các đoạn chưa tick.');
+  let mergeErr = '';
+  if(made){
+    try{ await segMerge(); }catch(e){ mergeErr = ' Chưa ghép được cả bài: '+e.message; }
+    loadHistory(); if(window.GiongAIAccount) window.GiongAIAccount.record();
+  }
+  if(mergeErr) setMsg('Xong '+made+' đoạn'+(failed?', lỗi '+failed+' đoạn':'')+'.'+mergeErr, true);
+  else if(failed) setMsg('Xong '+made+' đoạn, lỗi '+failed+' đoạn (rê chuột vào chữ "lỗi" để xem). Bấm Tạo audio để thử lại các đoạn chưa tick.', true);
+  else setMsg((canceled?'Đã hủy. ':'')+'Xong '+made+' đoạn, đã ghép cả bài. Nghe thử ở cột bên trái hoặc ▶ Đọc tất cả; tick ✓ đoạn đã ưng, bấm Tạo audio lại để làm lại các đoạn chưa tick.');
 }
 segRefresh();
 if(document.fonts) document.fonts.ready.then(()=>renderGutter());
@@ -1658,7 +1756,7 @@ async function poll(){
     else setMsg('Lỗi: '+(j.error||'không rõ')+(engine==='vieneu'?'':'. Kiểm tra kết nối mạng rồi thử lại.'), true);
   }catch(e){ setTimeout(poll, 1000); }
 }
-function fileURL(n, dl){ return ENGINE_BASE+'/files/'+encodeURIComponent(n)+(dl?'?dl=1':''); }
+function fileURL(n, dl){ return ENGINE_BASE+'/files/'+n.split('/').map(encodeURIComponent).join('/')+(dl?'?dl=1':''); }
 function showResult(name){
   $('#result').style.display='block';
   $('#resName').textContent = name;
@@ -1683,16 +1781,35 @@ async function loadHistory(){
     const d = await (await fetch('/api/history')).json();
     $('#folderBtn2').title = d.dir;
     if(!d.items.length){ $('#hist').innerHTML = '<li class="empty">Chưa có file nào.</li>'; return; }
-    $('#hist').innerHTML = d.items.map(it=>`<li>
+    const row = (name, label)=>`<li>
+      <button class="btn ghost" data-play="${esc(name)}" title="Nghe">▶</button>
+      <span class="n" title="${esc(name)}">${esc(label)}</span>
+      <a class="btn ghost" href="${fileURL(name,true)}" title="Tải về">⤓</a>
+      <button class="btn ghost" data-del="${esc(name)}" title="Xóa">✕</button></li>`;
+    const segKey = n=>{ const m = n.split('/').pop().match(/^(\d+)\.(\d+)_/); return m ? +m[1]*1e4 + +m[2] : -1; };   // all_ lên đầu
+    $('#hist').innerHTML = d.items.map(it=>{
+      if(!it.group) return `<li>
       <button class="btn ghost" data-play="${esc(it.name)}" title="Nghe">▶</button>
       <span class="n" title="${esc(it.name)}">${esc(it.name.replace(/^\d{8}_\d{6}_/,'').replace(/\.(mp3|wav)$/i,'').replace(/_/g,' '))}</span>
       <span class="t">${ago(it.time)}</span>
       <a class="btn ghost" href="${fileURL(it.name,true)}" title="Tải về">⤓</a>
-      <button class="btn ghost" data-del="${esc(it.name)}" title="Xóa">✕</button></li>`).join('');
+      <button class="btn ghost" data-del="${esc(it.name)}" title="Xóa">✕</button></li>`;
+      const files = it.files.slice().sort((a,b)=>segKey(a.name)-segKey(b.name));
+      const all = files.find(f=>segKey(f.name)<0 && /\/all_/.test(f.name)), parts = files.filter(f=>f!==all);
+      return `<li class="hgroup"><details><summary>
+        <span class="caret">▶</span>
+        <span class="n" title="${esc(it.group)}/">📁 ${esc(it.group.replace(/_/g,' '))}</span>
+        <span class="t">${parts.length} đoạn · ${ago(it.time)}</span>
+        ${all ? `<button class="btn ghost" data-play="${esc(all.name)}" title="Nghe cả bài">▶ Cả bài</button><a class="btn ghost" href="${fileURL(all.name,true)}" title="Tải cả bài">⤓</a>` : ''}
+        <button class="btn ghost" data-delgroup="${esc(it.group)}" title="Xóa cả group">✕</button></summary>
+        <ul>${all ? row(all.name, 'Cả bài') : ''}${parts.map(f=>row(f.name, 'Đoạn '+f.name.split('/').pop().replace(/_.*$/,''))).join('')}</ul></details></li>`;
+    }).join('');
   }catch(e){}
 }
 $('#hist').onclick = async e=>{
-  const p = e.target.closest('[data-play]'), d = e.target.closest('[data-del]');
+  const p = e.target.closest('[data-play]'), d = e.target.closest('[data-del]'), dg = e.target.closest('[data-delgroup]');
+  if((p || dg || e.target.closest('a')) && e.target.closest('summary') && !e.target.closest('a')) e.preventDefault();   // nút trong tiêu đề group không mở/đóng group
+  if(dg && confirm('Xóa cả group "'+dg.dataset.delgroup.replace(/_/g,' ')+'" (mọi đoạn và file cả bài)?')){ await fetch('/api/delete?group='+encodeURIComponent(dg.dataset.delgroup),{method:'POST'}); loadHistory(); }
   if(p){$('#historyPlayer').src=fileURL(p.dataset.play);$('#historyPreviewName').textContent=p.dataset.play;show('#historyPreview',true);$('#historyPlayer').play().catch(()=>{});}
   if(d && confirm('Xóa file này?')){ await fetch('/api/delete?name='+encodeURIComponent(d.dataset.del),{method:'POST'}); loadHistory(); }
 };

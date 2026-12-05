@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -22,7 +23,7 @@ import (
 )
 
 const appID = "giongai-v1"
-const appVersion = "1.9.0" // phiên bản engine; web so sánh để gợi ý cập nhật
+const appVersion = "1.10.0" // phiên bản engine; web so sánh để gợi ý cập nhật
 const defaultPort = 17860
 
 // UI chạy trên web (GitHub Pages); binary chỉ là engine chạy local.
@@ -59,6 +60,11 @@ var emotionCuePattern = regexp.MustCompile(`(?i)\[(?:cười|cuoi|chuckle|thở 
 var emotionStylePattern = regexp.MustCompile(`(?i)\[(?:vui|buon|gian|haohung|thitham|kechuyen|macdinh)\]`)
 
 func fileNameFor(text string) string {
+	return time.Now().Format("20060102_150405") + "_" + slugFor(text) + ".mp3"
+}
+
+// slugFor: tối đa 6 từ đầu, bỏ ký tự cấm trong tên file.
+func slugFor(text string) string {
 	words := strings.Fields(text)
 	if len(words) > 6 {
 		words = words[:6]
@@ -71,7 +77,35 @@ func fileNameFor(text string) string {
 	if slug == "" {
 		slug = "audio"
 	}
-	return time.Now().Format("20060102_150405") + "_" + slug + ".mp3"
+	return slug
+}
+
+var tagPattern = regexp.MustCompile(`\{[^{}]*\}|\[[^\]]*\]`)
+
+// groupSlug: tên group (= tên folder) lấy từ chữ dòng đầu văn bản, bỏ thẻ {mô tả}/[cảm xúc].
+func groupSlug(first string) string { return slugFor(tagPattern.ReplaceAllString(first, " ")) }
+
+// outPath: đường dẫn file audio trong thư mục kết quả từ tên "file" hoặc "group/file"
+// (chỉ một cấp folder, không cho "..").
+func outPath(rel string) (string, bool) {
+	parts := strings.Split(rel, "/")
+	if len(parts) > 2 || !isAudio(rel) {
+		return "", false
+	}
+	for _, p := range parts {
+		if p == "" || p == "." || p == ".." || filepath.Base(p) != p || strings.ContainsAny(p, `\:`) {
+			return "", false
+		}
+	}
+	return filepath.Join(append([]string{outDir}, parts...)...), true
+}
+
+// groupDir: thư mục group hợp lệ trong thư mục kết quả.
+func groupDir(name string) (string, bool) {
+	if name == "" || name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, `\:`) {
+		return "", false
+	}
+	return filepath.Join(outDir, name), true
 }
 
 type ttsRequest struct {
@@ -91,19 +125,23 @@ type ttsRequest struct {
 	// Tạo theo từng đoạn (web chia văn bản theo dòng): Label = số đoạn ("2.1") để đặt tên file;
 	// ChainFile = file audio đã tạo của đoạn ngay trước (trong thư mục kết quả) + lời của nó,
 	// VoxCPM dùng làm prompt để đọc nối giọng.
-	Label     string `json:"label"`
-	ChainFile string `json:"chain_file"`
-	ChainText string `json:"chain_text"`
+	// Group = chữ dòng đầu văn bản: file lưu vào folder riêng "<group>/<label>_<group>.ext";
+	// Lead = giây lặng chèn vào đầu file (đoạn đầu group, chỉnh trong Cài đặt).
+	Label     string  `json:"label"`
+	ChainFile string  `json:"chain_file"`
+	ChainText string  `json:"chain_text"`
+	Group     string  `json:"group"`
+	Lead      float64 `json:"lead"`
 }
 
 var labelChars = regexp.MustCompile(`[^0-9.]+`)
 
-// chainPath: đường dẫn file đoạn trước nếu hợp lệ (chỉ tên file, nằm trong thư mục kết quả).
+// chainPath: đường dẫn file đoạn trước nếu hợp lệ (nằm trong thư mục kết quả).
 func chainPath(name string) string {
-	if name == "" || filepath.Base(name) != name || !isAudio(name) {
+	p, ok := outPath(name)
+	if !ok {
 		return ""
 	}
-	p := filepath.Join(outDir, name)
 	if st, err := os.Stat(p); err != nil || st.IsDir() {
 		return ""
 	}
@@ -195,11 +233,22 @@ func startJob(in ttsRequest) *job {
 			}
 			return
 		}
-		name := strings.TrimSuffix(fileNameFor(text), ".mp3") + "." + ext
-		if label := strings.Trim(labelChars.ReplaceAllString(in.Label, ""), "."); label != "" {
-			name = name[:16] + "doan" + label + "_" + name[16:] // 20060102_150405_doan2.1_…
+		if in.Lead > 0 && !in.Preview {
+			if out, lerr := prependSilence(mp3, ext, min(in.Lead, 10)); lerr == nil {
+				mp3 = out // lỗi (file lạ) thì giữ nguyên, không chặn cả đoạn
+			}
 		}
-		dir := outDir
+		name := strings.TrimSuffix(fileNameFor(text), ".mp3") + "." + ext
+		dir, sub := outDir, ""
+		if label := strings.Trim(labelChars.ReplaceAllString(in.Label, ""), "."); label != "" {
+			if strings.TrimSpace(in.Group) != "" {
+				sub = groupSlug(in.Group)
+				dir, name = filepath.Join(outDir, sub), label+"_"+sub+"."+ext // ten_group/2.1_ten_group.mp3
+				os.MkdirAll(dir, 0o755)
+			} else {
+				name = name[:16] + "doan" + label + "_" + name[16:] // 20060102_150405_doan2.1_…
+			}
+		}
 		if in.Preview {
 			dir, name = previewDir(), previewName(in)+"."+ext
 			os.MkdirAll(dir, 0o755)
@@ -207,6 +256,9 @@ func startJob(in ttsRequest) *job {
 		if werr := os.WriteFile(filepath.Join(dir, name), mp3, 0o644); werr != nil {
 			j.Status, j.Error = "error", "không lưu được file: "+werr.Error()
 			return
+		}
+		if sub != "" {
+			name = sub + "/" + name
 		}
 		j.Status, j.File = "done", name
 	}()
@@ -237,7 +289,7 @@ var (
 func requestQuit(quit chan struct{}) { quitOnce.Do(func() { close(quit) }) }
 
 func watchdog(quit chan struct{}) {
-	const grace = 6 * time.Second          // sau khi web báo đóng, chờ chút phòng refresh
+	const grace = 6 * time.Second             // sau khi web báo đóng, chờ chút phòng refresh
 	const heartbeatTimeout = 90 * time.Second // mất ping lâu hơn mức này → coi như web đã tắt
 	t := time.NewTicker(2 * time.Second)
 	defer t.Stop()
@@ -355,14 +407,35 @@ func handler(quit chan struct{}) http.Handler {
 			Size int64  `json:"size"`
 			Time int64  `json:"time"`
 		}
-		items := []item{}
+		type entry struct {
+			item
+			Group string `json:"group,omitempty"` // folder group: Files = các file bên trong
+			Files []item `json:"files,omitempty"`
+		}
+		items := []entry{}
 		entries, _ := os.ReadDir(outDir)
 		for _, e := range entries {
-			if e.IsDir() || !isAudio(e.Name()) {
+			if e.IsDir() {
+				sub, _ := os.ReadDir(filepath.Join(outDir, e.Name()))
+				g := entry{Group: e.Name()}
+				for _, f := range sub {
+					if info, err := f.Info(); err == nil && !f.IsDir() && isAudio(f.Name()) {
+						g.Files = append(g.Files, item{e.Name() + "/" + f.Name(), info.Size(), info.ModTime().Unix()})
+						g.Size += info.Size()
+						g.Time = max(g.Time, info.ModTime().Unix())
+					}
+				}
+				if len(g.Files) > 0 {
+					g.Name = e.Name()
+					items = append(items, g)
+				}
+				continue
+			}
+			if !isAudio(e.Name()) {
 				continue
 			}
 			if info, err := e.Info(); err == nil {
-				items = append(items, item{e.Name(), info.Size(), info.ModTime().Unix()})
+				items = append(items, entry{item: item{e.Name(), info.Size(), info.ModTime().Unix()}})
 			}
 		}
 		sort.Slice(items, func(a, b int) bool { return items[a].Time > items[b].Time })
@@ -373,15 +446,16 @@ func handler(quit chan struct{}) http.Handler {
 	})
 
 	mux.HandleFunc("/files/", func(w http.ResponseWriter, r *http.Request) {
-		name := filepath.Base(strings.TrimPrefix(r.URL.Path, "/files/"))
-		if name == "." || name == "/" || !isAudio(name) {
+		p, ok := outPath(strings.TrimPrefix(r.URL.Path, "/files/"))
+		if !ok {
 			http.NotFound(w, r)
 			return
 		}
 		if r.URL.Query().Get("dl") == "1" {
-			w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename*=UTF-8''%s", urlPathEscape(name)))
+			w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename*=UTF-8''%s", urlPathEscape(filepath.Base(p))))
 		}
-		http.ServeFile(w, r, filepath.Join(outDir, name))
+		w.Header().Set("Cache-Control", "no-store") // tạo lại / đổi tên đoạn ghi đè cùng tên file → không dùng bản cache
+		http.ServeFile(w, r, p)
 	})
 
 	mux.HandleFunc("/api/delete", func(w http.ResponseWriter, r *http.Request) {
@@ -389,11 +463,109 @@ func handler(quit chan struct{}) http.Handler {
 			http.Error(w, "method", 405)
 			return
 		}
-		name := filepath.Base(r.URL.Query().Get("name"))
-		if isAudio(name) {
-			os.Remove(filepath.Join(outDir, name))
+		if g := r.URL.Query().Get("group"); g != "" { // xoá cả group: các file audio rồi folder (nếu trống)
+			if dir, ok := groupDir(g); ok {
+				sub, _ := os.ReadDir(dir)
+				for _, f := range sub {
+					if !f.IsDir() && isAudio(f.Name()) {
+						os.Remove(filepath.Join(dir, f.Name()))
+					}
+				}
+				os.Remove(dir)
+			}
+		} else if p, ok := outPath(r.URL.Query().Get("name")); ok {
+			os.Remove(p)
 		}
 		writeJSON(w, map[string]bool{"ok": true})
+	})
+
+	// Đổi tên file đoạn trong group cho khớp số đoạn mới (chèn/xoá dòng làm số đoạn dịch đi).
+	// Hai bước qua tên tạm để đổi chéo (1.2 → 1.3, 1.3 → 1.4…) không đè lên nhau.
+	mux.HandleFunc("/api/rename", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method", 405)
+			return
+		}
+		var in struct {
+			Pairs []struct{ From, To string } `json:"pairs"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
+			http.Error(w, "dữ liệu không hợp lệ", 400)
+			return
+		}
+		type mv struct{ from, tmp, to string }
+		var mvs []mv
+		for i, p := range in.Pairs {
+			from, ok1 := outPath(p.From)
+			to, ok2 := outPath(p.To)
+			if !ok1 || !ok2 || filepath.Dir(from) != filepath.Dir(to) {
+				http.Error(w, "tên file không hợp lệ", 400)
+				return
+			}
+			tmp := filepath.Join(filepath.Dir(from), fmt.Sprintf(".doi_ten_%d_%s", i, filepath.Base(to)))
+			if os.Rename(from, tmp) == nil {
+				mvs = append(mvs, mv{from, tmp, to})
+			}
+		}
+		for _, m := range mvs {
+			os.Remove(m.to)
+			os.Rename(m.tmp, m.to)
+		}
+		writeJSON(w, map[string]int{"renamed": len(mvs)})
+	})
+
+	// Ghép các đoạn của một group thành "<group>/all_<group>.ext"; Gaps[i] = giây lặng trước đoạn i.
+	mux.HandleFunc("/api/merge", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method", 405)
+			return
+		}
+		var in struct {
+			Files []string  `json:"files"`
+			Gaps  []float64 `json:"gaps"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil || len(in.Files) == 0 {
+			http.Error(w, "dữ liệu không hợp lệ", 400)
+			return
+		}
+		group, ext := path.Dir(in.Files[0]), strings.ToLower(path.Ext(in.Files[0]))
+		if _, ok := groupDir(group); !ok {
+			http.Error(w, "chỉ ghép được file trong một group", 400)
+			return
+		}
+		parts, gaps := make([][]byte, len(in.Files)), make([]float64, len(in.Files))
+		for i, f := range in.Files {
+			p, ok := outPath(f)
+			if !ok || path.Dir(f) != group {
+				http.Error(w, "file không cùng group: "+f, 400)
+				return
+			}
+			if strings.ToLower(path.Ext(f)) != ext {
+				http.Error(w, "các đoạn khác định dạng (mp3/wav) — tạo lại các đoạn bằng cùng một chế độ", 400)
+				return
+			}
+			b, err := os.ReadFile(p)
+			if err != nil {
+				http.Error(w, "thiếu file "+f, 400)
+				return
+			}
+			parts[i] = b
+			if i < len(in.Gaps) {
+				gaps[i] = min(max(in.Gaps[i], 0), 10)
+			}
+		}
+		out, dur, err := mergeAudio(parts, ext[1:], gaps)
+		if err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		name := group + "/all_" + group + ext
+		p, _ := outPath(name)
+		if err := os.WriteFile(p, out, 0o644); err != nil {
+			http.Error(w, "không lưu được file: "+err.Error(), 500)
+			return
+		}
+		writeJSON(w, map[string]any{"file": name, "dur": dur})
 	})
 
 	mux.HandleFunc("/api/open-folder", func(w http.ResponseWriter, r *http.Request) {

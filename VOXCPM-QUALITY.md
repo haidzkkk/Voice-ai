@@ -453,6 +453,16 @@ Nếu nghe kém hơn, tắt bằng `GIONGAI_VOXCPM_REFPROMPT=0` hoặc xoá lờ
 | VoxCPM: mỗi đoạn là một lần sinh riêng; đoạn sau nhận **audio của đoạn ngay trước** (đã tick hoặc vừa tạo) + lời của nó làm prompt. Đoạn trước ≤ 8 s dùng cả đoạn (không cần ASR); dài hơn thì cắt đoạn cuối bằng ASR (chỉ máy CUDA), không có ASR thì nối từ giọng mẫu như cụm đầu | `segment_prompt`, `synthesize`; Go `chain_file`/`chain_text`, `chainPath` |
 | File đặt tên `…_doan2.1_…` | Go `startJob` (`label`) |
 
+**engine v1.10.0 + web v1.11.0 (2026-12-06) — group + ghép cả bài**
+
+| Đã làm | Chỗ sửa |
+|---|---|
+| Group = chữ dòng đầu văn bản (6 từ, như tên file cũ). File lưu vào folder riêng `<group>/1.1_<group>.mp3`…; đổi dòng đầu = group mới, group cũ giữ nguyên (quay lại văn bản cũ thì audio + tick hiện lại) | Go `groupSlug`, `outPath`, `startJob`; web `groupSlug`, `segRefresh` |
+| Chèn/xoá dòng làm số đoạn dịch đi → trước khi tạo, đổi tên file cũ cho khớp số mới (`/api/rename`, hai bước qua tên tạm) | Go `/api/rename`; web `runSegments` |
+| Ghép cả bài `<group>/all_<group>.mp3` tự động sau mỗi lần tạo: nghỉ 0.5 s giữa dòng, 1 s giữa đoạn văn. Nối frame MP3 (lặng = frame Layer III rỗng) / mẫu PCM WAV, không mã hoá lại | `audio.go` `mergeAudio`, Go `/api/merge` |
+| Khoảng lặng đầu đoạn 1.1 (mặc định 2 s, bật/tắt + số giây trong Cài đặt) chèn thẳng vào file 1.1 | `prependSilence`, `ttsRequest.Lead`; web `leadSecs` |
+| Web: hàng "ĐOẠN · 📁 Group" trên ô nhập; thanh ▶ Đọc tất cả / ⤓ Tải cả bài dưới ô nhập; Thư viện audio gom theo group (mở ra xem từng đoạn, xoá cả group) | `web/index.html` |
+
 ## 5b. Ghi chú môi trường đo (2026-12-05)
 
 - Bench: `engine/bench_voxcpm.py` (`gen` → `score`). Dữ liệu app thật ở `~/GiongAI` (engine, voices).
