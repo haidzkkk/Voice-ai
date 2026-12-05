@@ -395,7 +395,7 @@ img,video,audio,svg,canvas{max-width:100%}
     };
   })();
   // Phiên bản của bản web này + phiên bản engine tối thiểu cần (so với /api/version).
-  var WEB_VERSION='1.9.22';
+  var WEB_VERSION='1.9.23';
   var REQUIRED_ENGINE_VERSION='1.8.10';
   function setVerInfo(engineVer){
     var e=document.getElementById('verInfo'); if(!e) return;
@@ -859,6 +859,12 @@ img,video,audio,svg,canvas{max-width:100%}
           <summary>Thẻ biểu cảm</summary>
           <div class="row emotion-tools-actions" style="margin:10px 0 6px"><select id="emotionCue" aria-label="Chọn thẻ biểu cảm"></select><button class="btn" id="insertEmotionBtn">Chèn thẻ</button><button class="btn hide" id="setupEmotionsBtn">Thiết lập cảm xúc</button><button class="btn ghost help-link" data-help="emotion">ⓘ Cách hoạt động</button></div>
           <div class="sub" id="emotionHint" style="font-size:12px"></div>
+        </details>
+        <details class="disclosure" id="lexBox" style="margin:-4px 0 18px;border-top:0;padding-top:0;border-bottom:1px solid var(--line);padding-bottom:14px">
+          <summary>Cách đọc tên riêng <span class="sub" id="lexCount" style="display:inline"></span></summary>
+          <p class="sub" style="font-size:12px;margin:8px 0">Tên nước ngoài, viết tắt… được đổi thành cách đọc bạn nhập trước khi tạo audio, nên lần nào cũng đọc giống nhau. Nội dung bạn viết không bị sửa. Không phân biệt hoa/thường; riêng chữ viết tắt toàn chữ hoa (GPS) chỉ khớp đúng chữ hoa.</p>
+          <div id="lexRows"></div>
+          <div class="row" style="margin-top:8px"><button class="btn" id="lexAdd">+ Thêm tên</button><button class="btn ghost" id="lexSample">Thêm vài ví dụ</button></div>
         </details>
         <div class="editor-meta">
           <span id="count">0 ký tự · 0 từ</span>
@@ -1331,6 +1337,49 @@ $('#fileIn').onchange = async e=>{
   ta.value = await f.text(); ta.oninput(); e.target.value='';
 };
 
+// Cách đọc tên riêng: [{from, to}] lưu trong trình duyệt, áp vào văn bản lúc gửi đi tạo audio.
+let lexicon = store.get('lexicon', []);
+function applyLexicon(text){
+  const items = lexicon.filter(e=>e.from.trim() && e.to.trim()).sort((a,b)=>b.from.trim().length-a.from.trim().length);
+  if(!items.length) return text;
+  // Không đụng vào thẻ [..] / {..} (thẻ biểu cảm, mô tả cách đọc).
+  return text.split(/(\[[^\]]*\]|\{[^}]*\})/).map((part,i)=>{
+    if(i%2) return part;
+    for(const e of items){
+      const from = e.from.trim(), caps = /^[^a-z]*[A-Z][^a-z]*[A-Z][^a-z]*$/.test(from);   // viết tắt toàn hoa: khớp đúng hoa
+      const re = new RegExp('(?<![\\p{L}\\p{N}_])'+from.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?![\\p{L}\\p{N}_])', caps?'gu':'giu');
+      part = part.replace(re, ()=>e.to.trim());
+    }
+    return part;
+  }).join('');
+}
+function renderLexicon(){
+  $('#lexRows').innerHTML = lexicon.map((e,i)=>'<div class="row" style="gap:6px;margin-bottom:6px;flex-wrap:nowrap">'
+    +'<input class="inp" data-lex="'+i+'" data-k="from" placeholder="Chữ trong bài, vd: Einstein" value="'+esc(e.from)+'">'
+    +'<span class="sub">→</span><input class="inp" data-lex="'+i+'" data-k="to" placeholder="Đọc thành, vd: Anh-xtanh" value="'+esc(e.to)+'">'
+    +'<button class="btn ghost" data-lexdel="'+i+'" aria-label="Xóa">✕</button></div>').join('');
+  const n = lexicon.filter(e=>e.from.trim() && e.to.trim()).length;
+  $('#lexCount').textContent = n ? '· '+n+' tên' : '';
+}
+function saveLexicon(){ store.set('lexicon', lexicon); }
+$('#lexRows').addEventListener('input', ev=>{
+  const t = ev.target; if(t.dataset.lex===undefined) return;
+  lexicon[+t.dataset.lex][t.dataset.k] = t.value; saveLexicon();
+  const n = lexicon.filter(e=>e.from.trim() && e.to.trim()).length; $('#lexCount').textContent = n ? '· '+n+' tên' : '';
+});
+$('#lexRows').addEventListener('click', ev=>{
+  const d = ev.target.closest('[data-lexdel]'); if(!d) return;
+  lexicon.splice(+d.dataset.lexdel, 1); saveLexicon(); renderLexicon();
+});
+$('#lexAdd').onclick = ()=>{ lexicon.push({from:'', to:''}); saveLexicon(); renderLexicon(); const ins=$('#lexRows').querySelectorAll('input[data-k="from"]'); ins[ins.length-1].focus(); };
+$('#lexSample').onclick = ()=>{
+  const have = new Set(lexicon.map(e=>e.from.trim().toLowerCase()));
+  [['Einstein','Anh-xtanh'],['Nobel','Nô-ben'],['GPS','Giê Pê Ét'],['Facebook','Phây-búc'],['YouTube','Diu-túp']]
+    .forEach(([from,to])=>{ if(!have.has(from.toLowerCase())) lexicon.push({from,to}); });
+  saveLexicon(); renderLexicon();
+};
+renderLexicon();
+
 function setMsg(t, err){ $('#msg').textContent=t||''; $('#msg').className='msg'+(err?' err':''); }
 function setBusy(b){
   $('#goBtn').textContent = b?'Đang tạo audio…':'Tạo audio';
@@ -1355,6 +1404,7 @@ async function generate(){
    const missing=styleTags.find(tag=>tag!=='macdinh'&&(!samples[tag]||!vnVoices.custom.some(item=>item.id===samples[tag])));
    if(missing){setMsg('Chưa có mẫu cho ['+missing+']. Hãy thiết lập cảm xúc trước.',true);openEmotionSetup(voice?.id);emotionDraft.tag=missing;renderEmotionWizard();return;}
   }
+  const readText = applyLexicon(text);   // tên riêng → cách đọc người dùng chọn
   let body;
   if(engine==='vieneu'){
     if(!vnReady){ setMsg('Bản Tiêu chuẩn chưa sẵn sàng.', true); return; }
@@ -1362,7 +1412,7 @@ async function generate(){
     if(!v){ setMsg('Hãy chọn giọng đọc.', true); return; }
     const custom = v.startsWith('c:');
     if(isAdv() && !f5Ready){ setMsg(advName()+' chưa sẵn sàng.', true); return; }
-    body = {engine: vmodel, text, voice: v.slice(2), custom, rate:+$('#rate').value, volume:+$('#volume').value};
+    body = {engine: vmodel, text: readText, voice: v.slice(2), custom, rate:+$('#rate').value, volume:+$('#volume').value};
     if(vmodel==='voxcpm'){
       body.mode = $('#voxMode').value;
       if(body.mode==='reference'){
@@ -1378,7 +1428,7 @@ async function generate(){
     }
   } else {
     if(!$('#voice').value){ setMsg('Hãy chọn giọng đọc.', true); return; }
-    body = {text, voice:$('#voice').value, rate:+$('#rate').value, pitch:+$('#pitch').value, volume:+$('#volume').value};
+    body = {text: readText, voice:$('#voice').value, rate:+$('#rate').value, pitch:+$('#pitch').value, volume:+$('#volume').value};
   }
   if(window.GiongAIAccount) window.GiongAIAccount.setGen({engine:engine, model:body.engine||'ms', voice:body.voice||'', mode:body.mode||'', chars:text.length});
   setBusy(true); setMsg('Đang gửi…');
