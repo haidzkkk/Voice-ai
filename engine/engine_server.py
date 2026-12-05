@@ -1499,8 +1499,12 @@ def asr_words(wav, sr, n_ref=None):
     import librosa
     w16 = librosa.resample(wav, orig_sr=sr, target_sr=16000) if sr != 16000 else wav
     dur = len(w16) / 16000
-    # Đệm 0.5 s lặng: audio dừng sát chữ cuối làm Whisper bịa "unk"/lặp câu ở đuôi.
-    padded = np.concatenate([w16, np.zeros(8000, dtype=np.float32)]).astype(np.float32)
+    # Đệm lặng hai đầu: audio dừng sát chữ cuối làm Whisper bịa "unk"/lặp câu ở đuôi; cụm vào
+    # tiếng ngay khung đầu thì Whisper hay nghe sai chữ đầu (bench v1.8.7: báo nhầm "đầu sai"
+    # 3 lần liền trên cụm medium nghe đúng).
+    pre = 0.3
+    padded = np.concatenate([np.zeros(int(16000 * pre), dtype=np.float32), w16,
+                             np.zeros(8000, dtype=np.float32)]).astype(np.float32)
     kw = {"chunk_length_s": 30} if dur > 28 else {}
     gk = {"language": "vi", "task": "transcribe"}
     if n_ref and not kw:
@@ -1511,9 +1515,10 @@ def asr_words(wav, sr, n_ref=None):
     for w in res.get("chunks") or []:
         t = (w.get("text") or "").strip()
         s0, e0 = (w.get("timestamp") or (None, None))[:2]
-        if not t or s0 is None or s0 >= dur or t.strip(" .").lower() == "unk":
+        if not t or s0 is None or s0 - pre >= dur or t.strip(" .").lower() == "unk":
             continue
-        e0 = e0 if e0 is not None else s0 + 0.2
+        s0 = max(0.0, s0 - pre)
+        e0 = max(s0, e0 - pre) if e0 is not None else s0 + 0.2
         ss = _syllables(normalize_vi(t))
         step = (e0 - s0) / max(1, len(ss))
         out += [(x, s0 + k * step, s0 + (k + 1) * step) for k, x in enumerate(ss)]
@@ -1592,8 +1597,10 @@ def asr_checked(gen, wav, text, sr, job, idx):
         j = asr_judge(ref, hyp)
         if j["tail_cut"] is not None:
             wav = cut_after(wav, sr, j["tail_cut"])
+        heard = [h[0] for h in hyp]
         job.setdefault("asr", []).append({"chunk": idx, "try": attempt, **{k: v for k, v in j.items() if k != "tail_cut"},
-                                         "cut": j["tail_cut"] is not None})
+                                         "cut": j["tail_cut"] is not None,
+                                         "heard": " ".join(heard[:5] + ["…"] + heard[-5:]) if len(heard) > 10 else " ".join(heard)})
         if j["tail_cut"] is not None or j["bad"]:
             log(f"cụm {idx + 1} lần {attempt + 1}: đầu {j['head']}, mất cuối {j['lost_tail']}, chuỗi lạ {j['run']}, "
                 f"lẻ {j['body']}, thừa cuối {j['extra']}{' (đã cắt)' if j['tail_cut'] is not None else ''}")

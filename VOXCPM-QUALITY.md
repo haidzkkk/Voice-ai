@@ -421,6 +421,13 @@ Nếu nghe kém hơn, tắt bằng `GIONGAI_VOXCPM_REFPROMPT=0` hoặc xoá lờ
 | Sinh lại | `asr_checked`: tối đa `GIONGAI_VOXCPM_ASR_RETRY` = 2 lần, giữ bản có `cost` thấp nhất. Chạy sau cổng lặng đầu. Request có thể tắt bằng `asr_check: false`. |
 | Bộ đo | ghi `asr` (phán xử từng lần), `asr_cuts`; cờ `--no-asr-check` để so. Chấm điểm vẫn dùng PhoWhisper-**medium**, khác model dùng trong vòng sinh, nên đánh giá độc lập. |
 
+**engine v1.8.8 (2026-12-05)**, làm theo bench 6.3:
+
+| Đã làm | Lý do | Chỗ sửa |
+|---|---|---|
+| Đệm 0.3 s lặng **trước** cụm khi đưa cho PhoWhisper-small (trừ lại vào mốc thời gian) | Cụm vào tiếng sát khung đầu làm small hay nghe sai chữ đầu: 22/60 cụm đầu bị báo "đầu sai", có cụm bị báo 3 lần liền dù medium nghe đúng → sinh lại thừa, chậm thêm ~35% | `asr_words` |
+| Ghi chữ small nghe được (5 âm tiết đầu + 5 cuối) vào log `asr` | Lần đo sau phân biệt được báo đúng / báo nhầm | `asr_checked` |
+
 ## 5b. Ghi chú môi trường đo (2026-12-05)
 
 - Bench: `engine/bench_voxcpm.py` (`gen` → `score`). Dữ liệu app thật ở `~/GiongAI` (engine, voices).
@@ -501,3 +508,19 @@ Bộ đo `bench_voxcpm.py`, ASR PhoWhisper-medium, seed 1000+. Có 76 lần sinh
 3. Từ điển phiên âm tên/viết tắt (cho Einstein); cần người dùng duyệt cách đọc.
 4. Phase 2: nối ngữ cảnh giữa các cụm (cho lỗi 1 ở ranh giới đoạn).
 5. Sửa bộ đo như trên, rồi đo lại để so sánh.
+
+### 6.3 Đo lại: engine v1.8.7 (nghe lại bằng PhoWhisper-small), cùng seed
+
+| Ca | SER v1.8.6 → v1.8.7 | Lặng dài nhất | Cụm sinh lại / lần | Cắt đuôi / lần | σ tốc độ | σ F0 | Gen TB v1.8.6 → v1.8.7 |
+|---|---|---|---|---|---|---|---|
+| Einstein ×8 | 7.9% → 8.2% | 0.60 s | 0.2 | 0 | 5.4% | 0.74 st | 40 → 55 s |
+| Khổng Tử ×8 | 6.1% → **1.8%** | 0.62 s | 0.6 | 0.2 | 6.5% | 1.39 st | 37 → 49 s |
+
+1. **Chữ đầu cụm (lỗi 5): sai 11/60 → 2/60** ("năm" #0, "chín" #3 đọc thêm "chi"). Giữa câu vẫn ~0 lỗi số.
+2. **Đọc thừa tiếng lạ (lỗi 3): Khổng Tử #6, #7** (đúng hai seed bị thừa 2–5 s ở v1.8.6) **đều được cắt đuôi**, bản cuối sạch. Khổng Tử #2 có cụm thân bài sai 7 chữ → được sinh lại.
+3. **Lỗi còn lại của Khổng Tử** gần như chỉ là "lễ"→"lẽ" (7/8) và "còn"→"con" (4/8), lặp lại ở mọi seed. Có thể là cách giọng đọc hoặc medium nghe lệch thanh, **cần nghe tai để xác nhận**.
+4. **Einstein**: lỗi vẫn gần như toàn bộ là tên ngoại/viết tắt: model đọc kiểu Việt hoá "a-tơ ê-đinh-tơn", "anh-xtanh", "gờ/giê pê ét". Cổng ASR bỏ qua tên ngoại nên không sinh lại. Lỗi thật duy nhất là "hai mươi mốt" → "hai mốt" (2/8); small chỉ coi đây là 1 lỗi lẻ nên bỏ qua.
+5. **Báo nhầm của small**: 22/60 cụm đầu (số) bị báo "đầu sai", nhiều hơn hẳn số lỗi thật. Ví dụ "ba" #3 bị báo cả 3 lần nhưng medium nghe đúng. Báo nhầm tập trung ở cụm có lặng đầu ngắn (0–0.07 s). Đây là lý do gen chậm hơn ~35% → v1.8.8 đệm lặng trước khi nghe.
+6. **Sắc thái (lỗi 1) chưa đổi**: F0 nhảy 2.3–3.1 st ở ranh giới đoạn (Einstein #2, #3, #6). Dòng tiêu đề Khổng Tử #4 trầm/nhỏ (135 Hz, −26.5 dB). Cần Phase 2 (nối ngữ cảnh giữa các cụm).
+7. Lỗi 4 (khựng dài) không còn: lặng dài nhất ≤ 0.62 s.
+
