@@ -10,13 +10,14 @@ except ImportError:  # chạy được phần văn bản kể cả khi thiếu n
     np = None
 
 TREE = ast.parse(Path(__file__).with_name("engine_server.py").read_text(encoding="utf-8"))
-NAMES = {"prompt_join", "close_lines", "trim_lead_silence_soft", "cap_internal_silence"}
+NAMES = {"prompt_join", "close_lines", "trim_lead_silence_soft", "cap_internal_silence",
+         "lead_silence", "trim_tail_soft"}
 
 
 def load():
     nodes = [n for n in TREE.body if isinstance(n, ast.FunctionDef) and n.name in NAMES]
     scope = {"np": np, "_TERMINAL": ".!?…", "VOXCPM_LEAD_KEEP": 0.12,
-             "VOXCPM_MAXGAP": 0.30, "VOXCPM_GAP_KEEP": 0.10}
+             "VOXCPM_MAXGAP": 0.30, "VOXCPM_GAP_KEEP": 0.10, "VOXCPM_TAIL_KEEP": 0.15}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), "engine_server", "exec"), scope)
     return scope
 
@@ -61,6 +62,21 @@ class SilenceTest(unittest.TestCase):
         out = self.f["cap_internal_silence"](wav, self.SR, 0.7, 0.45)
         # 1.5 s → 0.45 s; quãng 0.3 s (ngắt dấu phẩy) giữ nguyên.
         self.assertAlmostEqual(len(out) / self.SR, 3.0 + 0.45 + 0.3, delta=0.05)
+
+    def test_lead_silence_detects_instant_onset(self):
+        # Bench: cụm vào tiếng ngay khung đầu hay sai chữ đầu → engine sinh lại.
+        self.assertLess(self.f["lead_silence"](self.tone, self.SR), 0.015)
+        wav = np.concatenate([self.silence(0.08), self.tone])
+        self.assertAlmostEqual(self.f["lead_silence"](wav, self.SR), 0.08, delta=0.015)
+
+    def test_tail_keeps_decay_but_drops_long_mumble(self):
+        decay = self.tone[: self.SR // 10] * 0.05       # âm tắt dần chữ cuối (5% đỉnh), 0.1 s
+        mumble = self.tone * 0.05                      # lí nhí kéo dài 1 s
+        out = self.f["trim_tail_soft"](np.concatenate([self.tone, decay, self.silence(0.5)]), self.SR)
+        self.assertAlmostEqual(len(out) / self.SR, 1.0 + 0.1 + 0.02, delta=0.02)
+        self.assertEqual(float(out[-1]), 0.0)          # fade-out, không cắt cụt
+        out = self.f["trim_tail_soft"](np.concatenate([self.tone, mumble]), self.SR)
+        self.assertLessEqual(len(out) / self.SR, 1.0 + 0.15 + 0.03)
 
 
 if __name__ == "__main__":

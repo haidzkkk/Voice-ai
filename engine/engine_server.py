@@ -81,6 +81,16 @@ VOXCPM_PAUSE_KEEP = 0.45
 # ngắn lúc dài. Rút về tối đa VOXCPM_LEAD_KEEP giây; dùng ngưỡng thấp để không cắt
 # phải âm đầu nhỏ tiếng (vd chữ "bốn" mở đầu bằng âm tắc /b/).
 VOXCPM_LEAD_KEEP = 0.12
+# Cụm mà model phát tiếng ngay từ khung đầu (không có chút lặng nào) hay méo/mất chữ
+# đầu ("ba"→mất, "sáu"→"háu", "cao năm"): bench 05/12 cổng này bắt 5/8 cụm sai chữ đầu,
+# báo nhầm 1/60. Lặng đầu < VOXCPM_ONSET_MIN giây → sinh lại cụm, tối đa
+# VOXCPM_ONSET_RETRY lần (GIONGAI_VOXCPM_ONSET_RETRY=0 để tắt).
+VOXCPM_ONSET_MIN = 0.015
+VOXCPM_ONSET_RETRY = max(0, int(os.environ.get("GIONGAI_VOXCPM_ONSET_RETRY") or 2))
+# Đuôi cụm: giữ phần âm tắt dần của chữ cuối (tới 3% đỉnh) nhưng tối đa
+# VOXCPM_TAIL_KEEP giây sau điểm hết tiếng rõ, rồi fade-out — cắt sát quá làm chữ cuối
+# gắt/méo ("hạ"→"hạng"), để dài thì lọt hơi thở lí nhí model lấp cuối.
+VOXCPM_TAIL_KEEP = 0.15
 # Khoảng NGHỈ (giây) chèn giữa hai ĐOẠN VĂN (ranh giới "para", tức người dùng
 # tách bằng dòng trống) khi VoxCPM nối các đoạn — để nghỉ như hết đoạn thay vì
 # đọc dính liền. Trong cùng một đoạn vẫn nối liền mạch (crossfade). Chỉnh qua
@@ -1268,6 +1278,47 @@ def close_lines(text):
     return "\n".join(out)
 
 
+def lead_silence(wav, sr, rel=0.03):
+    """Số giây lặng ở ĐẦU một cụm thô: khung 10 ms, RMS làm mượt 20 ms, ngưỡng 3% RMS
+    lớn nhất (ngưỡng theo đỉnh mẫu cao hơn, coi nhầm âm đầu nhỏ tiếng là lặng)."""
+    wav = np.asarray(wav, dtype=np.float32).reshape(-1)
+    win = max(1, int(sr * 0.01))
+    n = wav.shape[0] // win
+    if n == 0:
+        return 0.0
+    rms = np.sqrt(np.convolve(np.mean(wav[: n * win].reshape(-1, win) ** 2, axis=1), [0.5, 0.5], "same"))
+    loud = np.nonzero(rms > max(0.003, float(rms.max()) * rel))[0]
+    return float(loud[0] if loud.size else n) * win / sr
+
+
+def trim_tail_soft(wav, sr, keep=None, fade=0.03):
+    """Cắt đuôi một cụm VoxCPM: hết tiếng rõ (8% đỉnh) rồi giữ tiếp phần âm tắt dần
+    (trên 3% đỉnh) nhưng không quá `keep` giây, fade-out cuối. Không chắc → nguyên bản."""
+    keep = VOXCPM_TAIL_KEEP if keep is None else keep
+    wav = np.asarray(wav, dtype=np.float32).reshape(-1)
+    win = max(1, int(sr * 0.01))
+    n = wav.shape[0] // win
+    if n < 8:
+        return wav
+    peak = float(np.max(np.abs(wav)))
+    if peak <= 0:
+        return wav
+    rms = np.sqrt(np.mean(wav[: n * win].reshape(-1, win) ** 2, axis=1))
+    loud = np.nonzero(rms > max(0.01, peak * 0.08))[0]
+    if loud.size == 0:
+        return wav
+    end = int(loud[-1]) + 1
+    limit = min(n, end + int(round(keep / 0.01)))
+    while end < limit and rms[end] > max(0.003, peak * 0.03):
+        end += 1
+    cut = min(wav.shape[0], end * win + int(sr * 0.02))
+    out = wav[:cut].copy()
+    k = min(int(sr * fade), out.shape[0])
+    if k > 1:
+        out[-k:] *= np.linspace(1.0, 0.0, k, dtype=np.float32)
+    return out
+
+
 def trim_lead_silence_soft(wav, sr, keep=None, rel=0.03):
     """Rút lặng ĐẦU một cụm sinh ra về tối đa `keep` giây (mặc định VOXCPM_LEAD_KEEP).
     Ngưỡng thấp (3% đỉnh, khác trim_leading_silence 8%) và chỉ bỏ phần lặng DƯ, nên
@@ -1421,6 +1472,19 @@ def synthesize(req, job):
             with MODEL_LOCK:
                 wav = run(g) if ARGS.model == "vieneu" else run(g, tag)
             sr = MODEL.sample_rate
+            if ARGS.model != "vieneu" and VOXCPM_ONSET_RETRY:
+                # Vào tiếng ngay khung đầu → hay méo chữ đầu cụm: sinh lại, giữ bản lặng đầu dài nhất.
+                best, best_lead = wav, lead_silence(wav, sr)
+                for _ in range(VOXCPM_ONSET_RETRY):
+                    if best_lead >= VOXCPM_ONSET_MIN or job.get("cancel"):
+                        break
+                    log(f"cụm {i + 1}: vào tiếng ngay đầu ({best_lead * 1000:.0f} ms) → sinh lại")
+                    with MODEL_LOCK:
+                        wav = run(g, tag)
+                    lead = lead_silence(wav, sr)
+                    if lead > best_lead:
+                        best, best_lead = wav, lead
+                wav = best
             seg = np.asarray(wav, dtype=np.float32).reshape(-1)
             if ARGS.model == "vieneu":
                 parts.append(seg)
@@ -1432,7 +1496,7 @@ def synthesize(req, job):
                 else:                                # có dấu câu: chỉ rút quãng lặng bất thường
                     seg = cap_internal_silence(seg, sr, VOXCPM_MAXPAUSE, VOXCPM_PAUSE_KEEP)
                 seg = trim_lead_silence_soft(seg, sr)
-                segs.append(trim_trailing_silence(seg, sr))
+                segs.append(trim_tail_soft(seg, sr))
                 seg_kinds.append(kind)             # "para" → nghỉ giữa đoạn khi nối
             job["done"] = i + 1
         sr = MODEL.sample_rate

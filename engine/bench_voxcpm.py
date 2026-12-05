@@ -102,18 +102,21 @@ def cmd_gen(a):
         chunks.clear()
         req = {"text": cases[case], "custom_id": a.voice, "vox_mode": a.mode, "format": "wav"}
         t = time.time()
-        data, ext = E.synthesize(req, {"done": 0, "total": 0, "cancel": False})
+        job = {"done": 0, "total": 0, "cancel": False}
+        data, ext = E.synthesize(req, job)
         dt = time.time() - t
         wav_path.write_bytes(data)
         sr = E.MODEL.sample_rate
         meta = {"case": case, "run": run, "seed": seed, "voice": a.voice, "mode": a.mode,
-                "text": cases[case], "gen_seconds": round(dt, 1), "sr": sr, "chunks": []}
+                "text": cases[case], "gen_seconds": round(dt, 1), "sr": sr, "chunks": [],
+                "retries": len(chunks) - job["total"]}   # cụm sinh lại do cổng lặng đầu
         for i, (ctext, cw) in enumerate(chunks):
             sf.write(str(d / f"{run:02d}_chunk{i}.wav"), cw, sr)
             meta["chunks"].append({"text": ctext, "seconds": round(len(cw) / sr, 2)})
         (d / f"{run:02d}.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
-        audio_s = sum(c["seconds"] for c in meta["chunks"])
-        print(f"[bench] {n}/{len(todo)} {case} #{run} seed={seed}: {audio_s:.1f}s audio trong {dt:.0f}s", flush=True)
+        audio_s = sf.info(str(wav_path)).duration
+        extra = f", sinh lại {meta['retries']} cụm" if meta["retries"] else ""
+        print(f"[bench] {n}/{len(todo)} {case} #{run} seed={seed}: {audio_s:.1f}s audio trong {dt:.0f}s{extra}", flush=True)
         try:
             torch.mps.empty_cache()
         except Exception:
@@ -193,6 +196,24 @@ def activity(wav, sr, win=0.02):
     return rms > max(0.01, rms.max() * 0.08), n
 
 
+def silences(wav, sr, min_dur=0.25):
+    """Các quãng lặng giữa tiếng ≥ min_dur giây (khung 10 ms, ngưỡng 3% RMS lớn nhất)."""
+    import numpy as np
+    win = int(sr * 0.01)
+    f = wav[: len(wav) // win * win].reshape(-1, win)
+    rms = np.sqrt(np.convolve((f * f).mean(1), [0.5, 0.5], "same"))
+    act = rms > max(0.003, rms.max() * 0.03)
+    out, run, seen = [], 0, False
+    for i, a in enumerate(act):
+        if a:
+            if seen and run * 0.01 >= min_dur:
+                out.append({"t": round((i - run) * 0.01, 2), "dur": round(run * 0.01, 2)})
+            seen, run = True, 0
+        else:
+            run += 1
+    return out
+
+
 def prosody(wav, sr):
     import librosa
     import numpy as np
@@ -217,10 +238,16 @@ def score_file(E, asr, wav_path, meta):
     if wav.ndim > 1:
         wav = wav.mean(1)
     w16 = librosa.resample(wav, orig_sr=sr, target_sr=16000)
-    res = asr({"raw": w16, "sampling_rate": 16000}, return_timestamps="word",
+    dur = len(w16) / 16000
+    # Đệm 0.5 s lặng: file kết thúc sát chữ cuối làm Whisper bịa "unk unk…"/lặp câu ở đuôi.
+    padded = np.concatenate([w16, np.zeros(8000, dtype=np.float32)])
+    res = asr({"raw": padded, "sampling_rate": 16000}, return_timestamps="word",
               generate_kwargs={"language": "vi", "task": "transcribe"})
     ref = ref_units(E, meta["text"])
-    hyp = hyp_units(E, res.get("chunks") or [])
+    words = [w for w in res.get("chunks") or []
+             if (w.get("text") or "").strip(" .").lower() != "unk"
+             and (w.get("timestamp") or (0,))[0] is not None and w["timestamp"][0] < dur - 0.05]
+    hyp = hyp_units(E, words)
     ops = align([u["w"] for u in ref], [u["w"] for u in hyp])
 
     errors, n_err = [], 0
@@ -255,30 +282,19 @@ def score_file(E, asr, wav_path, meta):
             item["rate_speech"] = round(len(us) / max(0.3, speech_s), 2)  # âm tiết / giây tiếng
             item.update({k: round(v, 2) for k, v in prosody(seg, 16000).items()})
         sents.append(item)
+    # Quãng lặng đo bằng NĂNG LƯỢNG (timestamp từ của Whisper liền nhau, không thấy
+    # khoảng nghỉ). Tiếng lạ/lí nhí thì hiện thành lỗi `ins` trong căn chỉnh ở trên.
+    gaps = silences(w16, 16000)
     for a_, b_ in zip(sents, sents[1:]):
         if "end" in a_ and "start" in b_:
-            b_["pause_before"] = round(b_["start"] - a_["end"], 2)
-
-    # Âm có năng lượng nhưng không thuộc từ nào ASR nhận ra (>250ms) → nghi "tiếng lạ".
-    act, n = activity(w16, 16000)
-    covered = np.zeros_like(act)
-    for u in hyp:
-        covered[max(0, int((u["s"] - 0.08) * 16000 / n)): int((u["e"] + 0.08) * 16000 / n) + 1] = True
-    stray, run = [], 0
-    for i, (x, c) in enumerate(zip(act, covered)):
-        if x and not c:
-            run += 1
-        else:
-            if run * 0.02 >= 0.25:
-                stray.append({"t": round((i - run) * 0.02, 2), "dur": round(run * 0.02, 2)})
-            run = 0
-    if run * 0.02 >= 0.25:
-        stray.append({"t": round((len(act) - run) * 0.02, 2), "dur": round(run * 0.02, 2)})
+            lo, hi = a_["end"] - 0.3, b_["start"] + 0.3
+            b_["pause_before"] = max([g["dur"] for g in gaps if lo <= g["t"] <= hi] or [0.0])
 
     first = ref[0]
     return {"file": str(wav_path), "case": meta["case"], "run": meta["run"], "seed": meta["seed"],
             "asr": res.get("text", "").strip(), "ref_syll": len(ref), "errors": errors,
-            "ser": round(n_err / max(1, len(ref)), 4), "sentences": sents, "stray": stray,
+            "ser": round(n_err / max(1, len(ref)), 4), "sentences": sents, "gaps": gaps,
+            "max_gap": max([g["dur"] for g in gaps] or [0.0]), "retries": meta.get("retries", 0),
             "first_word": {"ref": first["w"], "ok": first.get("op") == "ok",
                            "dur": round(first["e"] - first["s"], 2) if "s" in first else None},
             "duration": round(len(wav) / sr, 2), "gen_seconds": meta.get("gen_seconds")}
@@ -315,7 +331,7 @@ def cmd_score(a):
         r = score_file(E, asr, meta_path.with_suffix(".wav"), meta)
         cache.write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
         results.append(r)
-        print(f"[bench] {r['case']} #{r['run']}: SER {r['ser']:.1%}, lỗi {len(r['errors'])}, tiếng lạ {len(r['stray'])}", flush=True)
+        print(f"[bench] {r['case']} #{r['run']}: SER {r['ser']:.1%}, lỗi {len(r['errors'])}, lặng dài nhất {r['max_gap']}s", flush=True)
     report = build_report(results, a)
     (out / "report.md").write_text(report, encoding="utf-8")
     print(report)
@@ -323,18 +339,18 @@ def cmd_score(a):
 
 def is_clean(r):
     long_pause = any(s.get("pause_before", 0) > 0.9 for s in r["sentences"])
-    return not r["errors"] and not r["stray"] and not long_pause
+    return not r["errors"] and r.get("max_gap", 0) <= 0.9 and not long_pause
 
 
 def build_report(results, a):
     import numpy as np
     L = [f"# Bench VoxCPM2 — {time.strftime('%Y-%m-%d %H:%M')}", "",
          f"ASR: `{a.asr}`. SER = tỉ lệ lỗi theo âm tiết (thay/thiếu/thừa). 'Sạch' = SER 0, không "
-         "tiếng lạ > 250 ms, không quãng nghỉ giữa câu > 0.9 s.", ""]
+         "quãng lặng > 0.9 s (đo bằng năng lượng). Tiếng lạ/lí nhí hiện thành lỗi `ins`.", ""]
     main = [r for r in results if not r["case"].startswith("num_")]
     if main:
         L += ["## Bài thật", "",
-              "| Ca | Lần | % sạch | SER TB | Lỗi chữ / lần | Tiếng lạ / lần | Nghỉ > 0.9s / lần | σ tốc độ giữa câu (%) | σ F0 giữa câu (st) | Gen TB (s) |",
+              "| Ca | Lần | % sạch | SER TB | Lỗi chữ / lần | Lặng dài nhất (s) | Cụm sinh lại / lần | σ tốc độ giữa câu (%) | σ F0 giữa câu (st) | Gen TB (s) |",
               "|---|---|---|---|---|---|---|---|---|---|"]
         for case in dict.fromkeys(r["case"] for r in main):
             rs = [r for r in main if r["case"] == case]
@@ -347,20 +363,22 @@ def build_report(results, a):
                 if len(f0s) > 1:
                     f0sd.append(np.std(12 * np.log2(np.array(f0s) / np.median(f0s))))
             L.append(f"| {case} | {len(rs)} | {np.mean([is_clean(r) for r in rs]):.0%} | {np.mean([r['ser'] for r in rs]):.1%} | "
-                     f"{np.mean([len(r['errors']) for r in rs]):.1f} | {np.mean([len(r['stray']) for r in rs]):.1f} | "
-                     f"{np.mean([sum(s.get('pause_before', 0) > 0.9 for s in r['sentences']) for r in rs]):.1f} | "
+                     f"{np.mean([len(r['errors']) for r in rs]):.1f} | {max(r.get('max_gap', 0) for r in rs):.2f} | "
+                     f"{np.mean([r.get('retries', 0) for r in rs]):.1f} | "
                      f"{np.mean(cv) if cv else float('nan'):.1f} | {np.mean(f0sd) if f0sd else float('nan'):.2f} | "
                      f"{np.mean([r['gen_seconds'] or 0 for r in rs]):.0f} |")
         L += ["", "### Chi tiết từng lần", ""]
         for r in main:
-            L.append(f"**{r['case']} #{r['run']}** (seed {r['seed']}, {r['duration']}s) — SER {r['ser']:.1%}")
+            L.append(f"**{r['case']} #{r['run']}** (seed {r['seed']}, {r['duration']}s) — SER {r['ser']:.1%}"
+                     f", lặng dài nhất {r.get('max_gap', '?')}s, sinh lại {r.get('retries', 0)} cụm")
             for s in r["sentences"]:
                 L.append(f"- câu {s['sent']}: {s.get('start', '?')}→{s.get('end', '?')}s, nghỉ trước {s.get('pause_before', '-')}s, "
                          f"{s.get('rate_speech', '?')} âm tiết/s, F0 {s.get('f0', '?')}Hz, biên độ {s.get('f0_range_st', '?')}st, {s.get('rms_db', '?')}dB")
             for e in r["errors"]:
                 L.append(f"  - ❌ {e['op']} `{e['ref']}`→`{e['hyp']}` @{e['t']}s · …{e['ctx']}…")
-            for s in r["stray"]:
-                L.append(f"  - ⚠️ tiếng lạ @{s['t']}s ({s['dur']}s)")
+            for g in r.get("gaps", []):
+                if g["dur"] > 0.9:
+                    L.append(f"  - ⚠️ lặng dài @{g['t']}s ({g['dur']}s)")
             L.append("")
     num = [r for r in results if r["case"].startswith("num_")]
     if num:

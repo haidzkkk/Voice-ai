@@ -403,6 +403,14 @@ riêng (cần duyệt cách đọc), xử lý riêng chữ "bốn".
 Lưu ý: giọng tạo bằng kịch bản từ bản này sẽ **bật chế độ bám giọng gốc** (reference + prompt).
 Nếu nghe kém hơn, tắt bằng `GIONGAI_VOXCPM_REFPROMPT=0` hoặc xoá lời thoại của giọng (Sửa lời thoại).
 
+**engine v1.8.6 (2026-12-05)**, làm theo bench 6.1:
+
+| Đã làm | Sửa lỗi | Chỗ sửa |
+|---|---|---|
+| Cổng lặng đầu cụm. Nếu cụm thô vào tiếng ngay (lặng đầu < 15 ms, đo theo ngưỡng 3% RMS lớn nhất) thì sinh lại, tối đa 2 lần (`GIONGAI_VOXCPM_ONSET_RETRY`), giữ bản có lặng đầu dài nhất. Chạy thử trên dữ liệu 6.1: bắt 5/8 cụm sai chữ đầu, báo nhầm 1/60; ~10% cụm bị sinh lại | 5 (chữ đầu cụm) | `lead_silence`, `synthesize` |
+| Cắt đuôi mềm: giữ âm tắt dần tới 3% đỉnh, tối đa 0.15 s sau điểm hết tiếng rõ, fade-out 30 ms. Thay cho cắt sát ở 8% + 40 ms | chữ cuối cụm gắt/méo | `trim_tail_soft` |
+| Bộ đo: quãng lặng đo bằng năng lượng; đệm 0.5 s cho ASR và lọc `unk`/từ ảo ở đuôi; ghi số cụm sinh lại | đo đúng hơn | `bench_voxcpm.py` |
+
 ## 5b. Ghi chú môi trường đo (2026-12-05)
 
 - Bench: `engine/bench_voxcpm.py` (`gen` → `score`). Dữ liệu app thật ở `~/GiongAI` (engine, voices).
@@ -415,8 +423,52 @@ Nếu nghe kém hơn, tắt bằng `GIONGAI_VOXCPM_REFPROMPT=0` hoặc xoá lờ
 
 ## 6. Nhật ký số liệu
 
-_(điền sau Phase 0 và sau mỗi bước)_
+### 6.1 Lần đo đầu: engine v1.8.5, giọng Dương, reference, Windows NVIDIA (2026-12-05)
 
-| Ngày | Cấu hình | Ca | % lần sạch | CER TB | Từ thừa / bài | Lệch tốc độ (σ, %) | Lệch F0 (σ, st) | Thời gian gen |
-|---|---|---|---|---|---|---|---|---|
-| | baseline | Einstein | | | | | | |
+Bộ đo `bench_voxcpm.py`, ASR PhoWhisper-medium, seed 1000+. Có 76 lần sinh, trung bình 41–49 s cho mỗi bài ~25 s audio.
+
+| Ngày | Cấu hình | Ca | % lần sạch (thô) | SER thô | SER nếu bỏ tên ngoại/viết tắt/lỗi ASR | Quãng lặng dài nhất | σ tốc độ giữa câu | σ F0 giữa câu | Gen TB |
+|---|---|---|---|---|---|---|---|---|---|
+| 05/12 | v1.8.5 | Einstein ×8 | 0% | 8.0% | ~0.3% (2/8 lần nuốt "mươi") | 0.62 s | 5.5% | 0.76 st | 49 s |
+| 05/12 | v1.8.5 | Khổng Tử ×8 | 12% | 2.0% | ~0.5–2% (cần nghe "lễ"/"lẽ") | 0.63 s | 5.6% | 1.26 st | 41 s |
+
+**Đọc kết quả**
+
+1. **Lỗi 4 (khựng lâu) đã hết.** Đo lại bằng năng lượng thì quãng lặng dài nhất trong 16 bài là 0.63 s, phần lớn ở 0.25–0.6 s. Lúc trước có quãng ~1.5 s.
+2. **Bài Einstein: gần như toàn bộ lỗi chữ đến từ tên ngoại và viết tắt.** Arthur Eddington ra "a-tơ đinh thần", Einstein ra "anh-tai"/"anh sờ tanh", Nobel ra "nô-ben", còn GPS mỗi lần đọc một kiểu ("gờ pê ét", "the best", "vps").
+   - Lý do: `normalize_vi` hạ chữ thường, model tự đoán cách đọc nên mỗi lần một khác.
+   - "nghìn" ra "ngàn" là do PhoWhisper chuẩn hoá chữ, không tính là lỗi.
+   - Phần tiếng Việt thuần chỉ có một lỗi thật: "hai mươi mốt" bị đọc thành "hai mốt", 2/8 lần.
+   - → Từ điển phiên âm (Phase 1 mục 3) là việc có lợi nhất cho loại văn bản này.
+3. **Bài Khổng Tử: tiếng Việt thuần đã khá sạch.**
+   - "lễ" ra "lẽ" 6/8 lần và "còn" ra "con" 3/8 lần. Rất có thể PhoWhisper nghe nhầm, nhưng cần người nghe để xác nhận: file `gen/khongtu/0*.wav`, khoảng giây 20–23.
+   - "hạ" ra "hạng" và "gương" ra "gường" đều rơi vào **chữ cuối cụm**, xem mục 5 bên dưới.
+4. **Lỗi 1 (sắc thái lệch) xác nhận ở ranh giới cụm/đoạn, chưa thấy giữa các câu trong cùng một cụm.**
+   - Einstein: F0 đoạn 2 cao hơn đoạn 1 khoảng 2 nửa cung ở 3/8 lần (#2 168→188 Hz, #3 160→180, #6 159→180).
+   - Khổng Tử: dòng tiêu đề (cụm riêng) thấp hơn và nhỏ hơn hẳn thân bài: 135–165 Hz so với ~190 Hz, có lần -26 dB so với -18 dB.
+   - Trong cùng một cụm, cao độ và tốc độ khá đều.
+   - → Phase 2 (nối ngữ cảnh: lấy cuối cụm trước làm prompt cho cụm sau) đúng hướng. Nhịp đọc σ ≈ 5.5% là chấp nhận được.
+5. **Số "bốn" không lỗi riêng: đầu cụm 3/3, giữa câu 3/3.**
+   - Lỗi là do **vị trí đầu cụm**, và gặp với mọi chữ. Ở đầu cụm, chữ đầu sai khoảng 8/30 lần (ba, năm×2, sáu, bảy, tám×2, chín). Giữa câu chỉ khoảng 1/30 lần ("bảy" ra "bày").
+   - Kiểu lỗi: mất chữ đầu (ba, năm), thêm một âm lạ phía trước ("cao năm", "hà tám"), hoặc méo phụ âm đầu ("háu", "khám", "mổ").
+   - **Dấu hiệu nhận biết rõ:** trong 6 cụm thô mà model bắt đầu phát tiếng ngay từ frame đầu (lặng đầu < 0.01 s), có 5 cụm sai chữ đầu. Các cụm có ≥ 0.06 s lặng đầu gần như luôn đúng (sai thật chỉ "tám" #1).
+   - → Cách sửa rẻ, không cần ASR: **cổng kiểm tra lặng đầu**. Nếu cụm thô không có lặng đầu ≥ ~30 ms thì sinh lại cụm đó (tối đa 2 lần).
+   - Lần trước "bốn" lỗi nhiều có lẽ do bản cũ chưa có `close_lines`, `prompt_join`, cắt lặng đầu, cộng thêm xác suất ~25% ở đầu cụm. Chữ "bốn" không có gì đặc biệt.
+6. **Phát hiện mới: chữ cuối cụm bị cắt đuôi.**
+   - `trim_trailing_silence` cắt ở ngưỡng 8% đỉnh + 40 ms, nên file kết thúc chỉ 0.01 s sau khung còn tiếng (đo ở ngưỡng 3%).
+   - Hệ quả: âm tắt dần của chữ cuối bị xén, nghe gắt. Đây có thể là nguyên nhân "hạ" ra "hạng" và "gương" ra "gường" ở cuối cụm.
+   - Cũng vì thế, ở 6 bài số ngắn, Whisper sinh ảo "unk unk…" ở đuôi. Đó là lỗi của ASR chứ không phải model nói thừa; tương tự, `num_mid_mười/02` là Whisper bị lặp.
+   - → Hạ ngưỡng còn ~3%, chừa đuôi ~120 ms và fade-out 30 ms.
+
+**Hạn chế của bộ đo (cần sửa trước lần đo sau)**
+- PhoWhisper trả mốc thời gian **liền nhau** (từ sau bắt đầu đúng lúc từ trước kết thúc). Vì vậy cột "nghỉ trước" luôn ra 0.0 và cột "tiếng lạ" luôn ra 0 trên bài dài: hai chỉ số này **chưa đo được**. Số liệu quãng lặng ở trên được đo lại bằng năng lượng.
+  - Cần đổi sang đo quãng lặng bằng năng lượng, và dò tiếng lạ bằng cách căn chỉnh cưỡng bức hoặc ASR riêng từng cụm.
+- Cần lọc bỏ ảo giác đuôi của Whisper (chuỗi `unk`, lặp lại) trước khi tính SER.
+- Tên ngoại cần ánh xạ phiên âm cả ở phía tham chiếu, để SER phản ánh đúng cách đọc mong muốn.
+
+**Việc tiếp theo, theo thứ tự lợi ích / công sức**
+1. Cổng lặng đầu cụm + sinh lại (cho lỗi 5).
+2. Sửa cắt đuôi (cho chữ cuối cụm).
+3. Từ điển phiên âm tên/viết tắt (cho Einstein); cần người dùng duyệt cách đọc.
+4. Phase 2: nối ngữ cảnh giữa các cụm (cho lỗi 1 ở ranh giới đoạn).
+5. Sửa bộ đo như trên, rồi đo lại để so sánh.
