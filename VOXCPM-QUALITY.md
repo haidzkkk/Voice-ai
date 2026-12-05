@@ -382,6 +382,27 @@ prompt, cắt theo timestamp; số liệu chất lượng đo bằng bench trên
 - Lexicon Việt hoá tên riêng là **quyết định nội dung** (đọc "anh xtanh" hay "ai xờ tai"), cần
   người dùng duyệt.
 
+## 5a. Trạng thái triển khai
+
+**engine v1.8.5 / web v1.9.20 (2026-12-05)**, chưa có số liệu bench, cần nghe thử trên máy thật:
+
+| Đã làm | Sửa lỗi | Chỗ sửa |
+|---|---|---|
+| `prompt_join`: lời mẫu luôn kết thúc bằng dấu câu + dấu cách trước khi model ghép với văn bản | 3 (đầu cụm), 5a | `engine_server.py` |
+| Chừa 0.2 s lặng ở cuối audio prompt (`GIONGAI_VOXCPM_PROMPT_TAIL`) | 3, 5a | `prep_voxcpm_ref` |
+| `close_lines`: dòng tiêu đề không có dấu kết → thêm dấu chấm | 5a | `synthesize` |
+| Rút quãng lặng > 0.7 s trong cụm có dấu câu về 0.45 s (`GIONGAI_VOXCPM_MAXPAUSE`) | 4 | `synthesize` |
+| Rút lặng ĐẦU mỗi cụm về ≤ 0.12 s, ngưỡng thấp để giữ âm đầu nhỏ | 4 (nghỉ đoạn không đều) | `trim_lead_silence_soft` |
+| Tự cài bổ sung `sea-g2p` nếu thiếu; engine thử import lại sau 60 s | 5b | `engine.go::ensureSeaG2P`, `normalize_vi` |
+| Kịch bản ghi âm rút còn 25–31 âm tiết (8–10 s) | 2 (điểm 2) | `web/index.html` |
+| Chế độ kịch bản **thật sự gửi** lời kịch bản (trước đây `startRec` xoá ô lời thoại nên luôn gửi rỗng); chỉ khi ghi micro; bị ngắt ở 12 s thì chặn lưu | 2, 3 | `web/index.html` |
+
+Chưa làm (chờ bench): sinh theo câu + chuỗi ngữ cảnh (Phase 2), ASR gate (Phase 3), lexicon tên
+riêng (cần duyệt cách đọc), xử lý riêng chữ "bốn".
+
+Lưu ý: giọng tạo bằng kịch bản từ bản này sẽ **bật chế độ bám giọng gốc** (reference + prompt).
+Nếu nghe kém hơn, tắt bằng `GIONGAI_VOXCPM_REFPROMPT=0` hoặc xoá lời thoại của giọng (Sửa lời thoại).
+
 ## 5b. Ghi chú môi trường đo (2026-12-05)
 
 - Bench: `engine/bench_voxcpm.py` (`gen` → `score`). Dữ liệu app thật ở `~/GiongAI` (engine, voices).

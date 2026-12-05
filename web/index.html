@@ -395,7 +395,7 @@ img,video,audio,svg,canvas{max-width:100%}
     };
   })();
   // Phiên bản của bản web này + phiên bản engine tối thiểu cần (so với /api/version).
-  var WEB_VERSION='1.9.19';
+  var WEB_VERSION='1.9.20';
   var REQUIRED_ENGINE_VERSION='1.8.3';
   function setVerInfo(engineVer){
     var e=document.getElementById('verInfo'); if(!e) return;
@@ -916,7 +916,7 @@ img,video,audio,svg,canvas{max-width:100%}
               <button type="button" class="pvtab" data-enroll="free" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 11v1a7 7 0 0 1-14 0v-1M12 19v3"/></svg><span class="pvtab-t">Tự nói</span><span class="pvtab-s">Nội dung tùy ý</span></button>
             </div>
             <div id="pvScriptBox">
-              <div class="pvcard-head"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span>Bấm ghi âm rồi đọc to đoạn này</span><button type="button" class="iconbtn" id="pvScriptNext" title="Đổi đoạn khác" aria-label="Đổi đoạn khác"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button></div>
+              <div class="pvcard-head"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span>Bấm ghi âm micro rồi đọc to, liền mạch đoạn này (~8–10 giây)</span><button type="button" class="iconbtn" id="pvScriptNext" title="Đổi đoạn khác" aria-label="Đổi đoạn khác"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button></div>
               <div class="readme" id="pvScript"></div>
             </div>
           </div>
@@ -1783,11 +1783,17 @@ let pvEditingId = '', pvAudioGeneration = 0;
 // xác → bật prompt mode bám giọng gốc); 'free' = tự do, tự gõ lời. Chỉ áp cho lúc
 // TẠO giọng mới (không áp cho sửa/mẫu cảm xúc).
 let pvEnroll = 'scripted', pvScriptIdx = 0;
+// Mỗi đoạn ~25–31 âm tiết (≈ 8–10 giây): phải đọc TRỌN trong giới hạn ghi 12 giây, vì
+// lời thoại lưu kèm phải khớp đúng audio (VoxCPM đọc tiếp từ cuối mẫu; lời dài hơn
+// audio → model "đọc nốt" phần thiếu ở đầu mỗi cụm).
 const PV_SCRIPTS = [
-  'Xin chào, đây là giọng đọc của tôi. Hôm nay tôi thử ghi âm một đoạn ngắn để tạo giọng cá nhân. Tôi sẽ nói thật tự nhiên, rõ ràng và đều đặn, giống như đang kể một câu chuyện cho người thân nghe vào buổi tối.',
-  'Mỗi buổi sáng, tôi thường dành vài phút để hít thở thật sâu và nghĩ về những việc cần làm trong ngày. Một ngày tốt lành thường bắt đầu từ một tâm trạng thoải mái và một giọng nói nhẹ nhàng, ấm áp.',
-  'Công nghệ ngày nay cho phép chúng ta tạo ra giọng nói nhân tạo rất giống người thật. Chỉ với một đoạn ghi âm ngắn, máy tính đã có thể học được chất giọng, ngữ điệu và cách nhấn nhá của mỗi người.',
+  'Xin chào, đây là giọng đọc của tôi. Hôm nay tôi ghi âm một đoạn ngắn, nói thật rõ ràng và tự nhiên, như đang kể chuyện cho người thân nghe.',
+  'Mỗi buổi sáng, tôi thường dành vài phút hít thở thật sâu. Một ngày tốt lành bắt đầu từ tâm trạng thoải mái và giọng nói nhẹ nhàng, ấm áp.',
+  'Chỉ với một đoạn ghi âm ngắn, máy tính có thể học được chất giọng, ngữ điệu và cách nhấn nhá riêng của mỗi người.',
 ];
+// Đoạn kịch bản lúc bấm ghi micro (đổi đoạn sau khi ghi không làm lệch lời thoại) và
+// bản ghi có bị tự ngắt ở giới hạn 12 giây không (đọc chưa hết kịch bản).
+let pvRecScript = '', pvTruncated = false, recHitCap = false;
 // Hiển thị UI enrollment theo ngữ cảnh. Kịch bản/tự do chỉ cho TẠO giọng mới; khi
 // sửa giọng hoặc thu mẫu cảm xúc thì chỉ dùng ô lời thoại tự nhập (như cũ).
 function renderEnroll(){
@@ -1837,7 +1843,7 @@ $('#pvList').onclick = async e=>{
   if(t.dataset.pvdel && confirm('Xóa giọng cá nhân này?')){ await fetch('/api/engine/voice-delete?id='+t.dataset.pvdel,{method:'POST'}); loadVnVoices(); }
 };
 $('#pvGender').onchange=()=>{pvGender=$('#pvGender').value;};
-function resetPv(){ stopRec(true); ++pvAudioGeneration; pvEditingId=''; pvWav=null; pvSeconds=0; $('#pvInfo').textContent=''; show('#pvPreview',false); $('#pvMsg').textContent=''; $('#pvMsg').className='msg'; $('#pvConsent').checked=false; $('#pvRefText').value=''; $('#pvSaveBtn').textContent='Phân tích và lưu giọng'; show('#pvAudioInputs',true); $('#pvSource').value='mic'; renderAudioSource(); pvGender='female'; $('#pvGender').value=pvGender; $('#pvGender').disabled=false; pvEnroll='scripted'; pvScriptIdx=Math.floor(Math.random()*PV_SCRIPTS.length); }
+function resetPv(){ stopRec(true); ++pvAudioGeneration; pvEditingId=''; pvWav=null; pvSeconds=0; $('#pvInfo').textContent=''; show('#pvPreview',false); $('#pvMsg').textContent=''; $('#pvMsg').className='msg'; $('#pvConsent').checked=false; $('#pvRefText').value=''; $('#pvSaveBtn').textContent='Phân tích và lưu giọng'; show('#pvAudioInputs',true); $('#pvSource').value='mic'; renderAudioSource(); pvGender='female'; $('#pvGender').value=pvGender; $('#pvGender').disabled=false; pvEnroll='scripted'; pvScriptIdx=Math.floor(Math.random()*PV_SCRIPTS.length); pvRecScript=''; pvTruncated=false; recHitCap=false; }
 $('#pvNewBtn').onclick = ()=>{ resetPv(); $('#pvName').value=''; openVoiceDialog(pvEditingId ? 'Sửa giọng cá nhân' : 'Thêm giọng mới'); $('#pvName').focus(); };
 function openVoiceDialog(title){
   $('#pvDialogTitle').textContent=title;
@@ -1883,12 +1889,15 @@ async function useAudio(blob, generation=null){
     if(generation!==null && generation!==recGeneration) return;
     const r = encodeWav(buf, 12);
     pvWav = r.blob; pvSeconds = r.seconds;
+    pvTruncated = r.full>12.05 || (generation!==null && recHitCap);
+    if(generation===null) pvRecScript = '';   // file tải lên: không phải bản đọc kịch bản
     $('#pvPreview').src = URL.createObjectURL(pvWav); show('#pvPreview',true);
     let info = `Độ dài: ${r.seconds.toFixed(1)} giây`;
     if(r.full>12.05) info += ' (đã lấy 12 giây đầu để phân tích giọng; nếu nhập lời thoại, chỉ nhập lời trong đoạn này)';
     if(r.seconds<3) info += ' — quá ngắn, cần ít nhất 3 giây.';
     else if(r.seconds<5) info += ' — dùng được, nhưng 5–10 giây sẽ giống hơn.';
     else info += ' — tốt.';
+    if(pvRecScript && pvTruncated) info += ' ⚠ Bản ghi bị ngắt ở 12 giây, có thể chưa đọc hết kịch bản — hãy ghi lại và đọc liền mạch hơn.';
     $('#pvInfo').textContent = info;
   }catch(e){
     if(generation===null || generation===recGeneration){ $('#pvInfo').textContent = 'Không đọc được file âm thanh này. Hãy thử file WAV hoặc MP3.'; pvWav=null; }
@@ -1917,6 +1926,8 @@ async function startRec(source='mic'){
   if(source==='system' && !navigator.mediaDevices.getDisplayMedia){ $('#pvInfo').textContent='Trình duyệt này không hỗ trợ ghi âm trong máy. Hãy mở ứng dụng bằng Chrome hoặc Edge.'; return; }
   const generation = ++recGeneration;
   recPending = true; renderRecording();
+  recHitCap = false;
+  pvRecScript = (source==='mic' && pvEnroll==='scripted' && !pvEditingId && !emotionReturn) ? PV_SCRIPTS[pvScriptIdx % PV_SCRIPTS.length] : '';
   let stream;
   try{
     stream = source==='system'
@@ -1952,9 +1963,9 @@ async function startRec(source='mic'){
     recPending = false; renderRecording();
     recTick = setInterval(()=>{
       renderRecording();
-      if(Date.now()-recStart>=12000) stopRec();
+      if(Date.now()-recStart>=12000){ recHitCap = true; stopRec(); }
     }, 250);
-    $('#pvInfo').textContent = source==='system' ? 'Đang thu âm thanh trong máy… phát đoạn giọng nói rồi bấm Dừng khi xong.' : 'Đang ghi âm micro… bạn có thể nói nội dung bất kỳ, bấm Dừng khi xong.';
+    $('#pvInfo').textContent = source==='system' ? 'Đang thu âm thanh trong máy… phát đoạn giọng nói rồi bấm Dừng khi xong.' : pvRecScript ? 'Đang ghi âm… đọc to đoạn kịch bản, đọc xong bấm Dừng (tối đa 12 giây).' : 'Đang ghi âm micro… bạn có thể nói nội dung bất kỳ, bấm Dừng khi xong.';
   }catch(e){
     if(stream) stream.getTracks().forEach(t=>t.stop());
     if(generation!==recGeneration) return;
@@ -1993,10 +2004,17 @@ $('#pvSaveBtn').onclick = async ()=>{
   if(!pvWav) return msg('Hãy ghi âm hoặc chọn file âm thanh.', true);
   if(pvSeconds<3) return msg('Đoạn ghi âm cần dài ít nhất 3 giây.', true);
   if(!$('#pvConsent').checked) return msg('Hãy xác nhận quyền sử dụng giọng nói.', true);
+  let refText = $('#pvRefText').value.trim();
+  if(pvEnroll==='scripted' && !emotionReturn){
+    // Kịch bản: lời thoại = đúng đoạn đã đọc lúc ghi micro. File tải lên / thu trong máy
+    // không phải bản đọc kịch bản → không gửi lời thoại (VoxCPM dùng reference thuần).
+    if(pvRecScript && pvTruncated) return msg('Bản ghi bị ngắt ở 12 giây nên có thể chưa đọc hết kịch bản. Hãy ghi lại và đọc liền mạch hơn, hoặc chuyển sang “Tự nói”.', true);
+    refText = pvRecScript;
+  }
   $('#pvSaveBtn').disabled = true; msg('Đang phân tích giọng (khoảng 5–20 giây)…');
   try{
     const b64 = await audioBase64(pvWav);
-    const r = await fetch('/api/engine/clone',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name, gender:pvGender, wav_b64:b64, ref_text:$('#pvRefText').value.trim()})});
+    const r = await fetch('/api/engine/clone',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name, gender:pvGender, wav_b64:b64, ref_text:refText})});
     if(!r.ok) throw new Error(await r.text());
     const d = await r.json();
     closeVoiceDialog();

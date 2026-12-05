@@ -71,6 +71,16 @@ VOXCPM_CFG = float(os.environ.get("GIONGAI_VOXCPM_CFG") or 2.0)
 # đặt 0 để tắt.
 VOXCPM_MAXGAP = max(0.0, float(os.environ.get("GIONGAI_VOXCPM_MAXGAP") or 0.30))
 VOXCPM_GAP_KEEP = 0.10
+# Cụm CÓ dấu câu: model đôi khi tự sinh quãng lặng rất dài ở dấu chấm (đo được 1.5 s)
+# rồi đọc câu sau "dè" (khởi động nguội). Mọi quãng lặng giữa cụm dài hơn
+# VOXCPM_MAXPAUSE bị rút về VOXCPM_PAUSE_KEEP (≈ nghỉ hết câu). Ngắt ở dấu phẩy
+# (ngắn hơn ngưỡng) giữ nguyên. Chỉnh qua GIONGAI_VOXCPM_MAXPAUSE; đặt 0 để tắt.
+VOXCPM_MAXPAUSE = max(0.0, float(os.environ.get("GIONGAI_VOXCPM_MAXPAUSE") or 0.7))
+VOXCPM_PAUSE_KEEP = 0.45
+# Lặng ĐẦU mỗi cụm sinh ra (trước khi vào tiếng) không đều → quãng nghỉ giữa đoạn lúc
+# ngắn lúc dài. Rút về tối đa VOXCPM_LEAD_KEEP giây; dùng ngưỡng thấp để không cắt
+# phải âm đầu nhỏ tiếng (vd chữ "bốn" mở đầu bằng âm tắc /b/).
+VOXCPM_LEAD_KEEP = 0.12
 # Khoảng NGHỈ (giây) chèn giữa hai ĐOẠN VĂN (ranh giới "para", tức người dùng
 # tách bằng dòng trống) khi VoxCPM nối các đoạn — để nghỉ như hết đoạn thay vì
 # đọc dính liền. Trong cùng một đoạn vẫn nối liền mạch (crossfade). Chỉnh qua
@@ -91,6 +101,7 @@ def log(*a):
 # ------------------------------------------------------------ chuẩn hóa ----
 
 _NORM = None
+_NORM_RETRY_AT = 0.0   # lần thử import sea_g2p kế tiếp (khi đang thiếu)
 
 _VI_ONES = ["không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"]
 # Bậc mỗi 3 chữ số. Đủ cho năm/giá tiền thông thường (tới ~999 triệu tỷ).
@@ -168,7 +179,9 @@ def read_numbers_vi(text):
 def normalize_vi(text):
     """Đọc số, ngày giờ, ký hiệu thành chữ; trả về chữ thường (cho VoxCPM).
     Ưu tiên sea_g2p; nếu thiếu thì vẫn đọc được SỐ bằng bộ đọc số nội bộ."""
-    global _NORM
+    global _NORM, _NORM_RETRY_AT
+    if _NORM is False and time.time() >= _NORM_RETRY_AT:
+        _NORM = None   # app có thể vừa cài bổ sung sea-g2p (xem ensureSeaG2P bên Go) → thử lại
     if _NORM is None:
         try:
             from sea_g2p import Normalizer
@@ -176,6 +189,7 @@ def normalize_vi(text):
         except Exception as e:
             log("thiếu sea_g2p, chỉ đọc số bằng bộ nội bộ:", e)
             _NORM = False
+            _NORM_RETRY_AT = time.time() + 60
     out = text
     if _NORM:
         try:
@@ -1071,7 +1085,7 @@ def join_voxcpm(segs, kinds, sr, fade=0.03):
     return out
 
 
-def cap_internal_silence(wav, sr):
+def cap_internal_silence(wav, sr, maxgap=None, keep=None):
     """Rút ngắn các khoảng LẶNG DÀI nằm GIỮA đoạn tiếng xuống còn VOXCPM_GAP_KEEP
     giây, để câu dài KHÔNG dấu đọc liền mạch (model hay tự chèn nhịp nghỉ giữa câu
     dài). Chỉ đụng khoảng lặng dài hơn VOXCPM_MAXGAP; giữ nguyên lặng đầu/đuôi
@@ -1080,7 +1094,9 @@ def cap_internal_silence(wav, sr):
     wav = np.asarray(wav, dtype=np.float32).reshape(-1)
     n = wav.shape[0]
     win = max(1, int(sr * 0.02))                   # khung 20ms
-    if VOXCPM_MAXGAP <= 0 or n < 4 * win:
+    maxgap = VOXCPM_MAXGAP if maxgap is None else maxgap
+    keep = VOXCPM_GAP_KEEP if keep is None else keep
+    if maxgap <= 0 or n < 4 * win:
         return wav
     peak = float(np.max(np.abs(wav)))
     if peak <= 0:
@@ -1093,8 +1109,8 @@ def cap_internal_silence(wav, sr):
     if idx.size == 0:
         return wav
     first, last = int(idx[0]), int(idx[-1])
-    gap_fr = max(1, int(VOXCPM_MAXGAP / 0.02))     # ngưỡng "lặng dài" (số khung)
-    keep_fr = max(1, int(VOXCPM_GAP_KEEP / 0.02))
+    gap_fr = max(1, int(maxgap / 0.02))            # ngưỡng "lặng dài" (số khung)
+    keep_fr = max(1, int(keep / 0.02))
     out = [wav[: first * win]]                      # giữ nguyên lặng đầu
     i = first
     while i <= last:
@@ -1187,7 +1203,7 @@ def voxcpm_prompt(req, mode, tmp_files):
     trước (base64) lẫn lời thoại của nó; ghi ra file tạm (dọn qua tmp_files)."""
     if mode not in ("continuation", "ref_continuation"):
         return None, None
-    prompt_text = normalize_vi((req.get("prompt_text") or "").strip())
+    prompt_text = prompt_join(normalize_vi((req.get("prompt_text") or "").strip()))
     if not prompt_text:
         raise ValueError("Chế độ nối tiếp cần nhập lời thoại của audio đoạn trước.")
     raw = base64.b64decode(req.get("prompt_b64") or "")
@@ -1214,6 +1230,64 @@ VOXCPM_REFPROMPT = (os.environ.get("GIONGAI_VOXCPM_REFPROMPT") or "1") != "0"
 # Chuẩn hoá âm lượng giọng mẫu về mức RMS mục tiêu (dBFS) khi dọn — mẫu to/nhỏ khác
 # nhau cho ra chất giọng ổn định hơn. Đặt GIONGAI_VOXCPM_REF_DBFS=0 để tắt.
 VOXCPM_REF_DBFS = float(os.environ.get("GIONGAI_VOXCPM_REF_DBFS") or -20.0)
+
+
+# Lặng (giây) giữ ở CUỐI audio prompt khi bám giọng gốc (reference + prompt). Model
+# đọc TIẾP từ cuối prompt; cắt sát âm cuối (40 ms) khiến chữ đầu tiên của văn bản dính
+# vào âm cuối của mẫu → hụt/méo chữ đầu cụm. Chỉnh qua GIONGAI_VOXCPM_PROMPT_TAIL.
+VOXCPM_PROMPT_TAIL = max(0.0, float(os.environ.get("GIONGAI_VOXCPM_PROMPT_TAIL") or 0.2))
+
+_TERMINAL = ".!?…"
+
+
+def prompt_join(text):
+    """Lời thoại prompt sẵn sàng để model ghép thẳng với văn bản mới (gói voxcpm làm
+    `prompt_text + target_text`, không chèn gì ở giữa): kết thúc bằng dấu câu và MỘT
+    dấu cách. Thiếu bước này '…hấp dẫn'+'xin chào' bị tokenizer dính thành token 'nx'
+    → chữ đầu mỗi cụm đọc sai. Chuỗi rỗng giữ nguyên rỗng."""
+    t = (text or "").strip()
+    if not t:
+        return ""
+    if t[-1] not in _TERMINAL:
+        t = t.rstrip(",;:") + "."
+    return t + " "
+
+
+def close_lines(text):
+    """Dòng không có dấu kết câu (thường là tiêu đề, vd '4, Khổng Tử, người thầy…')
+    được thêm dấu chấm: mỗi dòng là một cụm riêng (split_groups), thiếu dấu kết thì
+    model không có tín hiệu hạ giọng kết thúc. Bỏ qua dòng kết thúc bằng marker {…}
+    hoặc đã có dấu câu (kể cả nằm trước dấu ngoặc/ngoặc kép đóng)."""
+    out = []
+    for line in text.split("\n"):
+        core = line.rstrip()
+        bare = core.rstrip(")]\"'”’»")
+        if bare and not bare.endswith("}") and bare[-1] not in _TERMINAL + ",;:":
+            line = core + "."
+        out.append(line)
+    return "\n".join(out)
+
+
+def trim_lead_silence_soft(wav, sr, keep=None, rel=0.03):
+    """Rút lặng ĐẦU một cụm sinh ra về tối đa `keep` giây (mặc định VOXCPM_LEAD_KEEP).
+    Ngưỡng thấp (3% đỉnh, khác trim_leading_silence 8%) và chỉ bỏ phần lặng DƯ, nên
+    âm đầu nhỏ tiếng không bị cắt; không chắc thì trả nguyên bản."""
+    keep = VOXCPM_LEAD_KEEP if keep is None else keep
+    wav = np.asarray(wav, dtype=np.float32).reshape(-1)
+    win = max(1, int(sr * 0.01))
+    n = wav.shape[0]
+    if n < 8 * win:
+        return wav
+    peak = float(np.max(np.abs(wav)))
+    if peak <= 0:
+        return wav
+    frames = wav[: (n // win) * win].reshape(-1, win)
+    rms = np.sqrt(np.mean(frames * frames, axis=1))
+    loud = np.nonzero(rms > max(0.003, peak * rel))[0]
+    if loud.size == 0:
+        return wav
+    start = int(loud[0] * win) - int(sr * keep)
+    return wav[start:] if start > 0 else wav
 
 
 def trim_leading_silence(wav, sr):
@@ -1254,7 +1328,7 @@ def normalize_loudness(wav, dbfs):
     return (wav * gain).astype(np.float32)
 
 
-def prep_voxcpm_ref(path, tmp_files, pad=True):
+def prep_voxcpm_ref(path, tmp_files, pad=True, tail=0.0):
     """Dọn giọng mẫu trước khi đưa vào VoxCPM: đưa về mono + tần số lấy mẫu của model,
     cắt lặng hai đầu, chuẩn hoá âm lượng (VOXCPM_REF_DBFS), rồi tuỳ chọn đệm lặng sạch
     hai đầu (VOXCPM_REFPAD — chỉ hữu ích cho reference THUẦN, giảm "âm lạ" đầu đoạn;
@@ -1281,6 +1355,8 @@ def prep_voxcpm_ref(path, tmp_files, pad=True):
         if pad and VOXCPM_REFPAD > 0:
             silence = np.zeros(int(sr * VOXCPM_REFPAD), dtype=np.float32)
             wav = np.concatenate([silence, wav, silence])
+        elif tail > 0:                     # prompt mode: chừa lặng ngắn ở cuối để model nối chữ đầu sạch
+            wav = np.concatenate([wav, np.zeros(int(sr * tail), dtype=np.float32)])
         tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
         tmp.close()
         sf.write(tmp.name, wav, sr)
@@ -1303,7 +1379,7 @@ def synthesize(req, job):
             voice = load_custom_vieneu(req.get("voice")) if req.get("custom") else (req.get("voice") or None)
             run = lambda g: MODEL.synth(g, voice)
         else:  # voxcpm (model clone nâng cao duy nhất) — luôn để nguyên đoạn
-            text = space_after_punct(text)   # dấu cách sau dấu câu → nghỉ đều ở dấu câu
+            text = close_lines(space_after_punct(text))   # dấu cách sau dấu câu; dòng tiêu đề có dấu kết
             ref_raw = resolve_ref(req)   # một giọng mẫu được chọn (preset hoặc cá nhân)
             mode = (req.get("vox_mode") or "reference").strip()
             if mode not in VOXCPM_MODES:
@@ -1316,9 +1392,10 @@ def synthesize(req, job):
             use_refprompt = mode == "reference" and VOXCPM_REFPROMPT and bool(ref_text) and not prompt_wav
             ref = ref_raw
             if mode in ("reference", "ref_continuation"):  # dọn mẫu: mono/SR/âm lượng/cắt lặng
-                ref = prep_voxcpm_ref(ref_raw, tmp_files, pad=not use_refprompt)
+                ref = prep_voxcpm_ref(ref_raw, tmp_files, pad=not use_refprompt,
+                                      tail=VOXCPM_PROMPT_TAIL if use_refprompt else 0.0)
             if use_refprompt:
-                prompt_wav, prompt_text = ref, normalize_vi(ref_text)
+                prompt_wav, prompt_text = ref, prompt_join(normalize_vi(ref_text))
             global_desc = (req.get("desc") or "").strip()
             if mode == "reference":
                 # Cảm xúc = MÔ TẢ bằng lời: {mô tả} trong text cắt theo từng đoạn,
@@ -1352,6 +1429,9 @@ def synthesize(req, job):
             else:                                  # model clone: dọn lặng rồi nối liền
                 if not re.search(r"[.,;:!?…]", g):  # câu dài không dấu → đọc liền mạch
                     seg = cap_internal_silence(seg, sr)
+                else:                                # có dấu câu: chỉ rút quãng lặng bất thường
+                    seg = cap_internal_silence(seg, sr, VOXCPM_MAXPAUSE, VOXCPM_PAUSE_KEEP)
+                seg = trim_lead_silence_soft(seg, sr)
                 segs.append(trim_trailing_silence(seg, sr))
                 seg_kinds.append(kind)             # "para" → nghỉ giữa đoạn khi nối
             job["done"] = i + 1

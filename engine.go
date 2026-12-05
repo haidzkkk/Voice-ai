@@ -648,6 +648,9 @@ func startEngine(id string) error {
 	p.cmd, p.stdin = cmd, stdin
 	engCur[m.ID] = p
 	engLog.add("== Khởi động " + m.Name)
+	if m.ID == "voxcpm" {
+		ensureSeaG2P(m)
+	}
 	go func() {
 		sc := bufio.NewScanner(out)
 		sc.Buffer(make([]byte, 64*1024), 1<<20)
@@ -670,6 +673,36 @@ func startEngine(id string) error {
 		engLog.add("== " + m.Name + " đã dừng")
 	}()
 	return nil
+}
+
+var seaG2POnce sync.Once
+
+// ensureSeaG2P cài bổ sung sea-g2p (chuẩn hoá số/ký hiệu tiếng Việt) cho bản VoxCPM2
+// cài trước khi gói này vào lệnh cài (2026-11-12). Thiếu nó engine chỉ đọc được số
+// trơn: %, ngày, giờ, số La Mã đọc sai. Chạy nền một lần mỗi phiên, không chặn việc
+// khởi động; engine đang chạy tự thử import lại sau khoảng 60 giây.
+func ensureSeaG2P(m *modelDef) {
+	seaG2POnce.Do(func() {
+		go func() {
+			py := m.python()
+			check := exec.Command(py, "-c", "import sea_g2p")
+			check.Env = childEnv()
+			hideWindow(check)
+			if check.Run() == nil {
+				return
+			}
+			if _, err := os.Stat(uvPath()); err != nil {
+				engLog.add("thiếu sea-g2p nhưng không thấy uv để cài bổ sung: " + err.Error())
+				return
+			}
+			engLog.add("== Cài bổ sung sea-g2p (đọc số tiếng Việt) cho " + m.Name)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			defer cancel()
+			if err := runLogged(ctx, uvPath(), "pip", "install", "--python", py, "sea-g2p"); err != nil {
+				engLog.add("cài bổ sung sea-g2p lỗi: " + err.Error())
+			}
+		}()
+	})
 }
 
 func stopEngine(id string) {
