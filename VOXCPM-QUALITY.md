@@ -460,6 +460,25 @@ Bộ đo `bench_voxcpm.py`, ASR PhoWhisper-medium, seed 1000+. Có 76 lần sinh
    - Cũng vì thế, ở 6 bài số ngắn, Whisper sinh ảo "unk unk…" ở đuôi. Đó là lỗi của ASR chứ không phải model nói thừa; tương tự, `num_mid_mười/02` là Whisper bị lặp.
    - → Hạ ngưỡng còn ~3%, chừa đuôi ~120 ms và fade-out 30 ms.
 
+### 6.2 Đo lại: engine v1.8.6 (cổng lặng đầu + cắt đuôi mềm), cùng seed, phần số 6 lần
+
+| Ca | % sạch | SER | Lặng dài nhất | Cụm sinh lại / lần | σ tốc độ | σ F0 | Gen TB |
+|---|---|---|---|---|---|---|---|
+| Einstein ×8 | 0% | 7.9% (vẫn do tên ngoại/GPS) | 0.63 s | 0.0 | 5.5% | 0.75 st | 40 s |
+| Khổng Tử ×8 | 0% | 6.1% (≈1.6% nếu bỏ #6, #7) | 0.67 s | 0.4 | 7.1% | 1.28 st | 37 s |
+
+1. **Chữ đầu cụm:** dùng cùng seed 0–2, số lần sai giảm từ 8/30 xuống 6/30. Tính cả 60 lần thì sai 11/60 (18%), trước là 27%. Giữa câu: 0/60.
+   - Cổng sửa được "ba" #0 và "sáu" #0.
+   - "năm" #0 và "tám" #0 chuyển từ thêm âm lạ phía trước ("cao năm", "hà tám") sang đọc sai thanh/vần ("nam", "nắm").
+   - Phần lớn lỗi còn lại xảy ra ở cụm có lặng đầu bình thường (retry 0), nên **cổng năng lượng không bắt được**.
+2. **Cắt đuôi mềm:** không còn "hạ" ra "hạng" và "gương" ra "gường" ở cuối cụm. Mẫu còn nhỏ, chưa khẳng định chắc.
+3. **Lỗi 3 (đọc thừa tiếng lạ) xuất hiện rõ:** Khổng Tử #6 và #7 đọc thêm 2–5 s chữ vô nghĩa sau "làm gương". Do dòng tiêu đề bị sinh lại nên nhiễu ngẫu nhiên của cụm thân bài khác lần đo trước, tức đây vẫn là lỗi ngẫu nhiên khoảng 2/8.
+   - **Tỉ lệ thời lượng không phát hiện được:** cụm lỗi có tỉ lệ patch/token 0.475, trong khi cụm sạch nằm trong khoảng 0.40–0.48.
+   - Ngưỡng `retry_badcase` của voxcpm là 6.0, nên cơ chế này không bao giờ kích hoạt.
+4. Bộ đo: bộ lọc từ ảo ở đuôi đã cắt nhầm chữ cuối "hạ" ở 11 file số, đã sửa (chỉ bỏ từ nằm hẳn trong phần đệm).
+
+**Kết luận:** các lỗi còn lại (chữ đầu cụm và đọc thừa ở cuối cụm) đều là lỗi ngẫu nhiên, không nhận ra được qua năng lượng hay độ dài. Cách chắc chắn là **Phase 3: nghe lại từng cụm bằng ASR rồi sinh lại**. ASR chỉ cần kiểm tra chữ đầu, chữ cuối và việc có thừa chữ sau chữ cuối hay không.
+
 **Hạn chế của bộ đo (cần sửa trước lần đo sau)**
 - PhoWhisper trả mốc thời gian **liền nhau** (từ sau bắt đầu đúng lúc từ trước kết thúc). Vì vậy cột "nghỉ trước" luôn ra 0.0 và cột "tiếng lạ" luôn ra 0 trên bài dài: hai chỉ số này **chưa đo được**. Số liệu quãng lặng ở trên được đo lại bằng năng lượng.
   - Cần đổi sang đo quãng lặng bằng năng lượng, và dò tiếng lạ bằng cách căn chỉnh cưỡng bức hoặc ASR riêng từng cụm.

@@ -246,7 +246,7 @@ def score_file(E, asr, wav_path, meta):
     ref = ref_units(E, meta["text"])
     words = [w for w in res.get("chunks") or []
              if (w.get("text") or "").strip(" .").lower() != "unk"
-             and (w.get("timestamp") or (0,))[0] is not None and w["timestamp"][0] < dur - 0.05]
+             and (w.get("timestamp") or (0,))[0] is not None and w["timestamp"][0] < dur]   # bỏ từ nằm hẳn trong phần đệm
     hyp = hyp_units(E, words)
     ops = align([u["w"] for u in ref], [u["w"] for u in hyp])
 
