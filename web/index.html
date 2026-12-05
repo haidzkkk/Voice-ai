@@ -366,17 +366,21 @@ body{min-height:100vh}
   .topbar-intro span{display:none}
 }
 /* ===== v8: hàng đếm ký tự + Tạo audio nằm TRÊN ô nhập; ô nhập cao theo nội dung (tối thiểu
-   200px), dài quá màn hình thì cuộn trong ô — không còn kéo giãn lấp khoảng trống ===== */
+   200px), dài thì cả trang cuộn — không còn kéo giãn lấp khoảng trống ===== */
 .editor-meta{margin:0 0 14px!important}
 .editor-card .create-actions{margin:0 0 4px;gap:0}
 .editor-card .create-actions .msg:not(:empty){margin:8px 0}
 .editor-card .create-actions .result{margin:6px 0 10px}
-#text{min-height:200px!important;max-height:max(200px,calc(100vh - 380px));overflow-y:auto!important}
+#text{min-height:200px!important;max-height:none!important;overflow-y:hidden!important}
 @media(min-width:901px){
-  #createView{overflow-x:hidden;overflow-y:auto}
+  /* Cuộn cả trang (sidebar dính bên trái), không còn khung full-height cuộn riêng */
+  .app{height:auto;min-height:100vh;overflow:visible}
+  .content-in{overflow:visible;overflow-x:clip}   /* clip: cắt quầng sáng tràn sang sidebar, không tạo khung cuộn */
+  #createView{overflow:visible}
   .editor-card{flex:0 0 auto}
   .editor-card .text-highlight-wrap{flex:0 0 auto;min-height:0}
 }
+html,body{overflow-x:hidden}
 /* Chống tràn ngang gây scroll ngang */
 img,video,audio,svg,canvas{max-width:100%}
 </style>
@@ -410,7 +414,7 @@ img,video,audio,svg,canvas{max-width:100%}
     };
   })();
   // Phiên bản của bản web này + phiên bản engine tối thiểu cần (so với /api/version).
-  var WEB_VERSION='1.9.25';
+  var WEB_VERSION='1.9.26';
   var REQUIRED_ENGINE_VERSION='1.8.10';
   function setVerInfo(engineVer){
     var e=document.getElementById('verInfo'); if(!e) return;
